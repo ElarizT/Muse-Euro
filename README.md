@@ -29,15 +29,19 @@ argument, all results, the roadmap to a general model, and limitations.
 |---|---|---|---|
 | 10 (training range) | 100% | 100% | 100% |
 | 20 | 100% | 9.7% | 0% |
-| 100 | ⟨R_A100⟩ | 0% | 0% |
-| 1,000 | ⟨R_A1000⟩ | 0% | — |
-| 10,000 | ⟨R_A10000⟩ | — | — |
+| 100 | 100% | 0% | 0% |
+| 1,000 | 99.0% | 0% | — |
+| 10,000 | 93.3% | — | — |
 | worst case `999…9 + 1` | **100% at 10,000 digits** | 0% at 100 digits | 0% even at 10 digits |
 
 Every Tessera answer above comes with an exact **termination certificate**. Ripple
 scheduling recomputes each digit's cell only ~4 times, so a 10,000-digit sum costs
-~⟨R_F10000⟩ FLOPs. The worst case `999…9 + 1` makes Tessera think for 10,004 steps; random
+~3.6·10⁹ FLOPs. The worst case `999…9 + 1` makes Tessera think for 10,004 steps; random
 numbers of the same length settle in tens of steps.
+
+![Addition accuracy vs. number length](results/figures/addition_accuracy.png)
+
+![Where the thinking happens](results/figures/addition_ripples.png)
 
 **Programs whose statements reference each other by name: trained on ≤ 16 statements (≤ 15-hop chains)**
 
@@ -51,6 +55,8 @@ numbers of the same length settle in tens of steps.
 Trained on chains of at most 15 hops, Tessera follows chains of 1,023 hops. The limit at
 large sizes is *name matching*, not reasoning: with exact names, the same rule stays at
 91–100% up to 1,024 statements.
+
+![Programs: accuracy per hop and long chains](results/figures/programs.png)
 
 **Mazes: mark the start→goal path, trained on ≤ 13×13 grids**
 

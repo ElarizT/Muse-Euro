@@ -9,3 +9,4 @@ it 3000 loss 0.0002 seq 1.000 move 0.00000 write 0.000 alpha 1.00 n16: acc 0.995
 it 3500 loss 0.0002 seq 1.000 move 0.00000 write 0.000 alpha 1.00 n16: acc 1.000 halt 1.00 addr 1.000 | n64: acc 0.985 halt 1.00 addr 1.000  [1069s]
 it 3999 loss 0.0002 seq 1.000 move 0.00000 write 0.000 alpha 1.00 n16: acc 0.990 halt 1.00 addr 0.999 | n64: acc 0.985 halt 1.00 addr 1.000  [1225s]
 selected weights from it 3999 (validation score 1.5000)  [1225s]
+continuous {'mixed': {16: 1.0, 64: 1.0, 256: 0.7549999952316284}, 'deep': {16: 1.0, 64: 0.9900000095367432, 256: 0.7149999737739563}, 'chain': {16: 1.0, 64: 0.9649999737739563, 256: 0.75}}  [1332s]

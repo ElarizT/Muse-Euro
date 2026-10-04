@@ -47,9 +47,10 @@ def load(name):
         return json.load(f)
 
 
-def line(ax, xs, ys, color, label, end_label=None, dy=0):
+def line(ax, xs, ys, color, label, end_label=None, dy=0, markers=True):
+    mk = dict(marker="o", ms=6.5, mfc=color, mec=SURFACE, mew=1.5) if markers else {}
     ax.plot(xs, ys, color=color, lw=2, solid_capstyle="round", solid_joinstyle="round",
-            marker="o", ms=6.5, mfc=color, mec=SURFACE, mew=1.5, label=label, zorder=3)
+            label=label, zorder=3, **mk)
     if end_label:
         ax.annotate(end_label, (xs[-1], ys[-1]), xytext=(8, dy), textcoords="offset points",
                     color=INK2, fontsize=9, va="center")
@@ -390,36 +391,46 @@ def programs_depth():
     t, tf = load("programs_tessera.json"), load("programs_transformer.json")
     if t is None:
         return
-    fig, axes = plt.subplots(1, 2, figsize=(10.5, 4.0))
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.2))
     ax = axes[0]
+
     def bd(d):
-        ks = sorted(d, key=int)
+        ks = [k for k in sorted(d, key=int) if int(k) <= 30]
         return [int(k) for k in ks], [100 * d[k] for k in ks]
-    ax.axvspan(0, 15, color=BAND, zorder=0)
-    ax.text(7.5, 30, "depths seen\nin training", color=MUTED, fontsize=9, ha="center", va="center")
+    ax.axvspan(-0.5, 15, color=BAND, zorder=0)
+    ax.text(10, 20, "depths seen\nin training", color=MUTED, fontsize=9, ha="center", va="center")
     x, y = bd(t["by_depth"])
-    line(ax, x, y, S1, "Tessera (pointer links)", "Tessera", dy=6)
+    line(ax, x, y, S1, "Tessera-D (52K params)", "Tessera-D", dy=-10, markers=False)
     if tf:
         x, y = bd(tf["by_depth"])
-        line(ax, x, y, S2, f"Set transformer, 6 layers ({tf['params'] / 1e3:.0f}K)", "Transformer", dy=-6)
+        line(ax, x, y, S2, f"set transformer, 6 layers ({tf['params'] / 1e6:.1f}M params)", "6 layers", dy=-10,
+             markers=False)
     ax.set_ylim(-3, 103)
-    ax.set_xlabel("dependency depth of the variable")
+    ax.set_xlabel("dependency depth of the variable (hops to a constant)")
     ax.set_ylabel("variables evaluated correctly (%)")
-    ax.set_title("Per-variable accuracy vs. reasoning depth")
-    ax.legend(loc="lower left", fontsize=8.5)
+    ax.set_title("Accuracy per reasoning hop", fontsize=11)
+    ax.legend(loc="center right", fontsize=8.5)
+
     ax = axes[1]
-    ns = sorted(t["chain"], key=int)
-    x = [int(n) for n in ns]
-    line(ax, x, [100 * t["chain"][n]["acc"] for n in ns], S1, "Tessera", "Tessera", dy=6)
-    if tf:
-        line(ax, x, [100 * tf["chain"][n]["acc"] for n in ns], S2, "Set transformer", "Transformer", dy=-6)
+    ex = t.get("exact_links", {}).get("chain_addsub", {})
+    ll = t.get("learned_links", {}).get("chain_addsub", {})
+    ax.axvspan(10, 16, color=BAND, zorder=0)
+    if ex:
+        ns = sorted(ex, key=int)
+        line(ax, [int(n) - 1 for n in ns], [100 * ex[n]["acc"] for n in ns], S1,
+             "exact name lookup", "exact names", dy=8)
+    if ll:
+        ns = sorted(ll, key=int)
+        line(ax, [int(n) - 1 for n in ns], [100 * ll[n]["acc"] for n in ns], S3,
+             "learned name matching (as trained)", "learned names", dy=10)
     ax.set_xscale("log")
+    ax.set_xlim(10, 30000)
     ax.set_ylim(-3, 103)
-    ax.set_xlabel("statements in a single reference chain (log scale)")
+    ax.set_xlabel("hops in a single + / − reference chain (log scale)")
     ax.set_ylabel("whole programs correct (%)")
-    ax.set_title("One chain through every statement")
-    ax.legend(loc="lower left", fontsize=8.5)
-    finish(fig, "programs.png", "Trained on ≤ 16 statements. Statements are shuffled; names are random per program.")
+    ax.set_title("Long + / − chains, Tessera-D trained on ≤ 15 hops", fontsize=11)
+    ax.legend(loc="lower left", fontsize=8.5, bbox_to_anchor=(0.0, 0.06))
+    finish(fig, "programs.png", "Statements are shuffled and names are random per program. Left: 64-statement programs.")
 
 
 if __name__ == "__main__":

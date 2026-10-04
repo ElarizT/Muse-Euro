@@ -1,0 +1,2 @@
+== Tessera-2D continuous (ablation: no quantiser, no gate, no settle/write losses)  [0s]
+it 0 loss 1.1754 seq 0.000 move 0.00000 write 0.000 alpha 1.00 k6: acc 0.000 halt 1.00 | k12: acc 0.000 halt 1.00  [7s]

@@ -1,2 +1,5 @@
 == Fixed-depth CNN (20 layers)  [0s]
 it 0 loss 0.6651 k6: acc 0.000 | k12: acc 0.000  [3s]
+it 250 loss 0.1666 k6: acc 0.000 | k12: acc 0.000  [36s]
+it 500 loss 0.0946 k6: acc 0.031 | k12: acc 0.000  [97s]
+it 750 loss 0.0000 k6: acc 0.062 | k12: acc 0.000  [169s]

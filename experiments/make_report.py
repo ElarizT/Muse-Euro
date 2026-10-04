@@ -54,8 +54,8 @@ def addition():
         rows.append([f"{n:,}", pct(get(t, "random", n, "acc")), pct(get(c, "random", n, "acc")),
                      pct(get(nar, "random", n, "acc")), pct(get(ar, "random", n, "acc"))])
     md.append("**A1. Exact-match accuracy, random operands (trained on ≤ 10 digits)**\n")
-    md.append(table(["digits", f"Tessera ({t['params'] / 1e3:.0f}K)",
-                     f"continuous twin ({(c or {}).get('params', 0) / 1e3:.0f}K)",
+    md.append(table(["digits", f"Tessera-D ({t['params'] / 1e3:.0f}K)",
+                     f"Tessera-C, continuous twin ({(c or {}).get('params', 0) / 1e3:.0f}K)",
                      f"encoder TF ({(nar or {}).get('params', 0) / 1e3:.0f}K)",
                      f"autoregressive TF ({(ar or {}).get('params', 0) / 1e3:.0f}K)"], rows))
 
@@ -66,12 +66,12 @@ def addition():
         rows.append([f"{n:,}", pct(v["halt_rate"]), pct(v.get("fixed_point_rate")), f"{v['steps_mean']:.1f}",
                      f"{v['steps_max']:.0f}", f"{v['updates_per_cell']:.2f}", f"{v['dense_updates_per_cell']:.1f}",
                      f"{sav:.1f}×", sci(v["flops_per_problem"])])
-    md.append("\n**A2. Tessera: certification and compute (random operands)**\n")
+    md.append("\n**A2. Tessera-D: certification and compute (random operands)**\n")
     md.append(table(["digits", "certified", "exact fixed point", "steps (mean)", "steps (max)",
                      "ripple updates / cell", "dense updates / cell", "ripple saving", "FLOPs / problem"], rows))
 
     rows = []
-    for name, d in (("Tessera", t), ("continuous twin", c), ("encoder TF", nar), ("autoregressive TF", ar)):
+    for name, d in (("Tessera-D", t), ("Tessera-C (dense)", c), ("encoder TF", nar), ("autoregressive TF", ar)):
         adv = (d or {}).get("adversarial") or {}
         for n in sorted(adv, key=int):
             v = adv[n]
@@ -79,13 +79,13 @@ def addition():
                          f"{v['steps_mean']:.0f}" if "steps_mean" in v else "—",
                          f"{v['updates_per_cell']:.2f}" if "updates_per_cell" in v else "—"])
     md.append("\n**A3. Worst case: 999…9 + 1 (the carry crosses every digit)**\n")
-    md.append(table(["model", "digits", "correct", "steps", "ripple updates / cell"], rows))
+    md.append(table(["model", "digits", "correct", "steps", "updates / cell"], rows))
 
     if t.get("carry_heavy"):
         rows = [[f"{int(n):,}", pct(v["acc"]), pct(v["halt_rate"]), f"{v['steps_mean']:.1f}",
                  f"{v['longest_run_mean']:.1f}"]
                 for n, v in sorted(t["carry_heavy"].items(), key=lambda kv: int(kv[0]))]
-        md.append("\n**A4. Tessera on carry-heavy operands (≈70% of positions propagate a carry)**\n")
+        md.append("\n**A4. Tessera-D on carry-heavy operands (≈70% of positions propagate a carry)**\n")
         md.append(table(["digits", "correct", "certified", "steps (mean)", "longest carry chain (mean)"], rows))
 
     hs = sorted(t["overthinking"], key=int)
@@ -93,13 +93,13 @@ def addition():
     for h in hs:
         rows.append([h, pct(t["overthinking"][h]), pct(get(c, "overthinking", h))])
     md.append("\n**A5. Running for exactly N steps, far beyond the training horizons (50-digit problems)**\n")
-    md.append(table(["steps run", "Tessera (discrete)", "continuous twin"], rows))
+    md.append(table(["steps run", "Tessera-D (discrete)", "Tessera-C (continuous)"], rows))
 
     if c and c.get("approx_ripple_n1000"):
-        rows = [[f"exact (discrete Tessera)", pct(get(t, "ripple_n1000_same_set", "acc")),
+        rows = [[f"Tessera-D, exact", pct(get(t, "ripple_n1000_same_set", "acc")),
                  f"{get(t, 'ripple_n1000_same_set', 'updates_per_cell'):.2f}"]] if t.get("ripple_n1000_same_set") else []
         for tol, v in c["approx_ripple_n1000"].items():
-            rows.append([f"continuous twin, skip changes < {tol}", pct(v["acc"]), f"{v['updates_per_cell']:.2f}"])
+            rows.append([f"Tessera-C, skip changes < {tol}", pct(v["acc"]), f"{v['updates_per_cell']:.2f}"])
         md.append("\n**A7. Event-driven execution, 1,000-digit problems: exact (discrete) vs thresholded (continuous)**\n")
         md.append(table(["execution", "correct", "updates / cell"], rows))
 
@@ -177,14 +177,17 @@ def programs():
                          pct(v.get("acc")), pct(v.get("addr_acc")), pct(e.get("acc")), pct(e.get("certified")),
                          f"{e['steps_mean']:.0f}" if e else "—", pct(get(c, dist, n, "acc")), pct(get(tf, dist, n, "acc"))])
     md.append("**P1. Whole programs evaluated exactly (trained on ≤ 16 statements)**\n")
-    md.append(table(["programs", "statements", "effective depth (mean)", "Tessera, learned names",
-                     "name-match accuracy", "Tessera, exact names", "certified", "steps",
-                     "continuous twin", f"set transformer ({(tf or {}).get('params', 0) / 1e6:.1f}M)"], rows))
+    md.append("*Effective depth* cuts chains at `x 0` only; other absorbing patterns (e.g. `x 2` then `x 5`) "
+              "shorten chains further, so settling can need fewer steps than this depth. For the + and − chains "
+              "it is exact. Continuous twin and set transformer use learned name matching.\n")
+    md.append(table(["programs", "statements", "depth after x0 cuts (mean)", "Tessera-D, learned names",
+                     "name-match accuracy", "Tessera-D, exact names", "certified", "steps",
+                     "Tessera-C", f"set transformer ({(tf or {}).get('params', 0) / 1e6:.1f}M)"], rows))
     if tf and tf.get("by_depth"):
         ks = [k for k in sorted(t["by_depth"], key=int) if int(k) <= 15]
         rows = [[k, pct(t["by_depth"].get(k)), pct(get(c, "by_depth", k)), pct(tf["by_depth"].get(k))] for k in ks]
         md.append("\n**P2. Per-variable accuracy by dependency depth (64-statement programs)**\n")
-        md.append(table(["depth", "Tessera (learned names)", "continuous twin", "set transformer"], rows))
+        md.append(table(["depth", "Tessera-D (learned names)", "Tessera-C", "set transformer (6 layers)"], rows))
     return "\n".join(md)
 
 
