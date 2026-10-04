@@ -529,7 +529,8 @@ def main():
         tes.eval()
         log("eval random")
         r = {"params": tes.n_params(), "flops_per_update": tes.flops_per_update()}
-        r["random"] = eval_tessera(tes, lengths + big, n_samples=300 if not q else 100)
+        r["random"] = eval_tessera(tes, lengths, n_samples=300 if not q else 100)
+        r["random"].update(eval_tessera(tes, big, n_samples=60 if not q else 20))
         r["carry_heavy"] = eval_tessera(tes, lengths, n_samples=300 if not q else 100, dist="heavy")
         r["adversarial"] = eval_tessera(tes, [10, 100, 1000] + ([10000] if not q else []),
                                         n_samples=4, dist="adversarial")

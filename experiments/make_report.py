@@ -163,18 +163,28 @@ def programs():
     if t is None:
         return "*(program results missing)*"
     md = []
-    for dist, label in (("mixed", "training mix (p_chain 0.5)"), ("deep", "deep (p_chain 0.9)"),
-                        ("chain", "one chain through every statement")):
-        rows = []
-        for n in sorted(t[dist], key=int):
-            v = t[dist][n]
-            rows.append([n, f"{v['depth_mean']:.0f}", pct(v["acc"]), pct(v["halt_rate"]),
-                         pct(get(c, dist, n, "acc")), pct(get(tf, dist, n, "acc")),
-                         f"{v['steps_mean']:.0f}", f"{v['updates_per_cell']:.2f}"])
-        md.append(f"\n**P ({label})**\n")
-        md.append(table(["statements", "mean depth", f"Tessera ({t['params'] / 1e3:.0f}K)", "certified",
-                         "continuous twin", f"set TF ({(tf or {}).get('params', 0) / 1e3:.0f}K)",
-                         "steps", "ripple updates / cell"], rows))
+    labels = (("mixed", "training mix"), ("deep", "deep references"), ("chain", "one chain through all"),
+              ("chain_addsub", "one chain, + and − only"))
+    ex = t.get("exact_links", {})
+    ll = t.get("learned_links", {})
+    rows = []
+    for dist, label in labels:
+        src = t.get(dist) or ll.get(dist) or {}
+        for n in sorted(set(src) | set(ex.get(dist, {})), key=int):
+            v = src.get(n, {})
+            e = ex.get(dist, {}).get(n, {})
+            rows.append([label, f"{int(n):,}", f"{e.get('eff_depth_mean', v.get('depth_mean', 0)):.0f}",
+                         pct(v.get("acc")), pct(v.get("addr_acc")), pct(e.get("acc")), pct(e.get("certified")),
+                         f"{e['steps_mean']:.0f}" if e else "—", pct(get(c, dist, n, "acc")), pct(get(tf, dist, n, "acc"))])
+    md.append("**P1. Whole programs evaluated exactly (trained on ≤ 16 statements)**\n")
+    md.append(table(["programs", "statements", "effective depth (mean)", "Tessera, learned names",
+                     "name-match accuracy", "Tessera, exact names", "certified", "steps",
+                     "continuous twin", f"set transformer ({(tf or {}).get('params', 0) / 1e6:.1f}M)"], rows))
+    if tf and tf.get("by_depth"):
+        ks = [k for k in sorted(t["by_depth"], key=int) if int(k) <= 15]
+        rows = [[k, pct(t["by_depth"].get(k)), pct(get(c, "by_depth", k)), pct(tf["by_depth"].get(k))] for k in ks]
+        md.append("\n**P2. Per-variable accuracy by dependency depth (64-statement programs)**\n")
+        md.append(table(["depth", "Tessera (learned names)", "continuous twin", "set transformer"], rows))
     return "\n".join(md)
 
 

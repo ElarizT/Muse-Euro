@@ -199,8 +199,10 @@ def addition_ripples():
         return
     from experiments.exp_addition import TOPO, make_tessera
     from tessera.tasks import addition_adversarial, addition_batch
-    m = make_tessera(True, gated=False)        # the final recipe has no write gate
-    m.load_state_dict(torch.load(p))
+    sd = torch.load(p)
+    gated = sd["rule.4.weight"].shape[0] == 17      # 16 state bits (+1 if the write gate is on)
+    m = make_tessera(True, gated=gated)
+    m.load_state_dict(sd)
     m.eval()
     torch.manual_seed(5)
     n = 160

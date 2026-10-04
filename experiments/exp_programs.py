@@ -159,7 +159,10 @@ class SetTransformer(nn.Module):
         self.ref = nn.Linear(64, 128, bias=False)
 
     def forward(self, b):
-        extra = self.var(ID_TABLE[b["var_id"]]) + self.ref(ID_TABLE[b["ref_id"]])
+        # names are rescaled to unit-variance components so that, after projection, they
+        # enter at the same scale as the token embeddings (at 1/8 scale the attention
+        # could barely see them and training never got off the ground)
+        extra = self.var(8 * ID_TABLE[b["var_id"]]) + self.ref(8 * ID_TABLE[b["ref_id"]])
         return self.tf(b["x"], extra=extra)
 
     def n_params(self):
@@ -181,7 +184,7 @@ def train_transformer(steps, log, seed=0, L=6):
         model.train()
         return " | ".join(f"n{k}: acc {v['acc']:.3f}" for k, v in r.items())
 
-    train_supervised(model, sample, steps, lr=1e-3, log=log, eval_fn=ev, eval_every=500)
+    train_supervised(model, sample, steps, lr=5e-4, log=log, eval_fn=ev, eval_every=500)
     return model
 
 

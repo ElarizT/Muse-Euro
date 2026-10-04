@@ -52,6 +52,21 @@ def ste_step(z: torch.Tensor) -> torch.Tensor:
 # Topologies: who is in a cell's neighbourhood
 # --------------------------------------------------------------------------------------
 
+BIG = 2 ** 62
+
+
+def components(topo, mask: torch.Tensor, max_iter: int = 256):
+    """Connected components of `mask` under the topology's interaction graph.
+    Returns labels (B,N) (BIG outside the mask) and whether labelling converged."""
+    N = mask.shape[1]
+    lab = torch.where(mask, torch.arange(N).expand_as(mask), torch.full_like(mask, BIG, dtype=torch.long))
+    for _ in range(max_iter):
+        new = torch.where(mask, topo.min_neighbors(lab), lab)
+        if torch.equal(new, lab):
+            return lab, True
+        lab = new
+    return lab, False
+
 class Line1D:
     """Cells on a line. Neighbourhood = (i-1, i, i+1), zero padded at the ends."""
 
@@ -68,6 +83,11 @@ class Line1D:
     def spread(self, changed: torch.Tensor) -> torch.Tensor:  # (B,N) bool
         c = changed.float().unsqueeze(1)
         return F.max_pool1d(c, 3, stride=1, padding=1).squeeze(1) > 0
+
+    def min_neighbors(self, lab):  # (B,N) int64 -> min over i-1, i, i+1
+        big = torch.full_like(lab[:, :1], BIG)
+        return torch.minimum(lab, torch.minimum(torch.cat([big, lab[:, :-1]], 1),
+                                                torch.cat([lab[:, 1:], big], 1)))
 
 
 class Grid2D:
@@ -95,6 +115,15 @@ class Grid2D:
         B = changed.shape[0]
         c = changed.float().view(B, 1, self.H, self.W)
         return (F.max_pool2d(c, 3, stride=1, padding=1) > 0).view(B, -1)
+
+    def min_neighbors(self, lab):  # min over the 3x3 window
+        B = lab.shape[0]
+        g = F.pad(lab.view(B, self.H, self.W), (1, 1, 1, 1), value=BIG)
+        out = lab.view(B, self.H, self.W)
+        for dr in range(3):
+            for dc in range(3):
+                out = torch.minimum(out, g[:, dr:dr + self.H, dc:dc + self.W])
+        return out.reshape(B, -1)
 
 
 class Pointer:
@@ -124,6 +153,11 @@ class Pointer:
     def spread(self, changed):
         # i must be recomputed if i changed or the cell it points to changed
         return changed | torch.gather(changed, 1, self.ptr)
+
+    def min_neighbors(self, lab):  # min over i, ptr(i) and every j with ptr(j) = i
+        fwd = torch.gather(lab, 1, self.ptr)
+        rev = lab.clone().scatter_reduce(1, self.ptr, lab, "amin", include_self=True)
+        return torch.minimum(lab, torch.minimum(fwd, rev))
 
 
 # --------------------------------------------------------------------------------------
@@ -214,11 +248,12 @@ class SettleResult:
     state: torch.Tensor     # final workspace (B,N,D)
     steps: torch.Tensor     # step at which termination was detected (budget if never)
     updates: torch.Tensor   # number of cell recomputations spent per instance
-    period: torch.Tensor    # 1 = exact fixed point, p>1 = exact cycle of period p, 0 = out of budget
+    period: torch.Tensor    # 1 = exact fixed point, p>1 = exact global cycle of period p,
+                            # -1 = every changing region exactly periodic, 0 = out of budget
 
     @property
     def halted(self) -> torch.Tensor:
-        return self.period > 0
+        return self.period != 0
 
 
 class _CycleDetector:
@@ -252,8 +287,15 @@ class _CycleDetector:
             self.codes.pop(0)
             self.hashes.pop(0)
 
-    def check(self, s, period, steps, t, running):
-        """s = s^t; the buffer holds s^{t-1}, s^{t-2}, ... Marks newly periodic instances."""
+    def check(self, s, period, steps, t, running, local=None):
+        """s = s^t; the buffer holds s^{t-1}, s^{t-2}, ... Marks newly periodic instances.
+
+        `local=(topo, last_change)` additionally certifies LOCAL periodicity: let U be the
+        cells that changed during the last P steps and K = spread(U) (U plus every cell
+        that reads a cell of U). Cells outside K have constant inputs and did not change, so
+        each connected region of K evolves autonomously against a constant boundary. If a
+        region's own state equals its state p <= P steps ago, it is exactly periodic
+        forever. If every region is, nothing new can happen (period := -1)."""
         c, h = self.pack(s)
         for p in range(2, len(self.codes) + 1):
             cand = running & (period == 0) & (h == self.hashes[-p])
@@ -261,12 +303,32 @@ class _CycleDetector:
                 ok = (c == self.codes[-p]).all(-1) & cand
                 period[ok] = p
                 steps[ok] = t
+        if local is not None and len(self.codes) >= self.P:
+            topo, last_change = local
+            todo = running & (period == 0)
+            if todo.any():
+                U = (t - last_change) < self.P
+                K = topo.spread(U) & todo.unsqueeze(-1)
+                lab, done = components(topo, K)
+                if done:
+                    B, N = K.shape
+                    slot = torch.where(K, lab, torch.full_like(lab, N)).clamp(max=N)   # N = dummy
+                    found = torch.zeros(B, N + 1, dtype=torch.bool)
+                    for p in range(1, len(self.codes) + 1):
+                        eq = (c == self.codes[-p]).long()
+                        ok = torch.ones(B, N + 1, dtype=torch.long).scatter_reduce(
+                            1, slot, eq, "amin", include_self=True)
+                        found |= ok.bool()
+                    cell_ok = torch.gather(found, 1, slot) | ~K
+                    loc = todo & cell_ok.all(-1) & K.any(-1)
+                    period[loc] = -1
+                    steps[loc] = t
         self.push(s, (c, h))
 
 
 @torch.no_grad()
 def settle_dense(model: Tessera, e, topo, max_steps: int, tol: float = 0.0,
-                 max_period: int = 60) -> SettleResult:
+                 max_period: int = 60, local_every: int = 8) -> SettleResult:
     """Synchronous settling: every cell recomputed every step until the trajectory stops
     producing anything new - an exact fixed point, or an exact cycle (period <= max_period).
 
@@ -279,22 +341,26 @@ def settle_dense(model: Tessera, e, topo, max_steps: int, tol: float = 0.0,
     period = torch.zeros(B, dtype=torch.long)
     updates = torch.zeros(B, dtype=torch.long)
     cyc = _CycleDetector(s, max_period) if (tol == 0.0 and max_period > 1) else None
+    last_change = torch.full((B, N), -(10 ** 9), dtype=torch.long)
     for t in range(1, max_steps + 1):
         running = period == 0
         s_new = model.step(e, s, topo)
         updates += running.long() * N
         if tol == 0.0:
-            fixed = ~(s_new != s).flatten(1).any(-1)
+            ch = (s_new != s).any(-1)
+            fixed = ~ch.any(-1)
+            last_change[ch] = t
         else:
             fixed = (s_new - s).abs().flatten(1).amax(-1) <= tol
         hit = running & fixed
         period[hit], steps[hit] = 1, t
         if cyc is not None:
-            cyc.check(s_new, period, steps, t, running)
-        newly = running & (period > 0)
+            local = (topo, last_change) if (local_every and t % local_every == 0) else None
+            cyc.check(s_new, period, steps, t, running, local)
+        newly = running & (period != 0)
         final[newly] = s_new[newly]
         s = s_new
-        if (period > 0).all():
+        if (period != 0).all():
             break
     final[period == 0] = s[period == 0]
     return SettleResult(final, steps, updates, period)
@@ -302,7 +368,7 @@ def settle_dense(model: Tessera, e, topo, max_steps: int, tol: float = 0.0,
 
 @torch.no_grad()
 def settle_reactive(model: Tessera, e, topo, max_steps: int, max_period: int = 60,
-                    tol: float = 0.0) -> SettleResult:
+                    tol: float = 0.0, local_every: int = 8) -> SettleResult:
     """Event-driven settling: only cells whose neighbourhood changed are recomputed.
 
     Exactly equivalent to `settle_dense` for a discrete model (a cell whose inputs did
@@ -321,6 +387,7 @@ def settle_reactive(model: Tessera, e, topo, max_steps: int, max_period: int = 6
     period = torch.zeros(B, dtype=torch.long)
     updates = torch.zeros(B, dtype=torch.long)
     cyc = _CycleDetector(s, max_period) if (tol == 0.0 and max_period > 1) else None
+    last_change = torch.full((B, N), -(10 ** 9), dtype=torch.long)
     for t in range(1, max_steps + 1):
         b, i = active.nonzero(as_tuple=True)
         if b.numel() == 0:
@@ -334,21 +401,27 @@ def settle_reactive(model: Tessera, e, topo, max_steps: int, max_period: int = 6
         updates += torch.bincount(b, minlength=B)
         changed = torch.zeros(B, N, dtype=torch.bool)
         changed[bc, ic] = True
+        last_change[bc, ic] = t
         hit = running & ~changed.any(-1)
         period[hit], steps[hit] = 1, t
         if cyc is not None:
-            cyc.check(s, period, steps, t, running)
+            local = (topo, last_change) if (local_every and t % local_every == 0) else None
+            cyc.check(s, period, steps, t, running, local)
         active = topo.spread(changed) & (period == 0).unsqueeze(-1)
     return SettleResult(s, steps, updates, period)
 
 
 @torch.no_grad()
-def certified_answer(model: Tessera, e, topo, res: SettleResult):
+def certified_answer(model: Tessera, e, topo, res: SettleResult, max_period: int = 60):
     """Answer + certificate. A fixed point is certified. A cycle is certified iff the
     readout is identical in every state of the cycle (then it is constant forever)."""
     pred = model.readout(e, res.state).argmax(-1)
     cert = res.period == 1
     P = int(res.period.max()) if res.period.numel() else 0
+    if (res.period < 0).any():
+        # locally periodic: every region has period <= max_period, so watching max_period
+        # steps covers a full period of every region; the answer must not change in them
+        P = max(P, max_period)
     if P > 1:
         s, preds = res.state, [pred]
         for _ in range(P - 1):
@@ -356,8 +429,9 @@ def certified_answer(model: Tessera, e, topo, res: SettleResult):
             preds.append(model.readout(e, s).argmax(-1))
         same = torch.stack([(p_ == pred).flatten(1).all(-1) for p_ in preds])   # (P,B)
         j = torch.arange(P).unsqueeze(1)
-        cyc_ok = (same | (j >= res.period.unsqueeze(0))).all(0)
-        cert = cert | ((res.period > 1) & cyc_ok)
+        per = torch.where(res.period < 0, torch.full_like(res.period, P), res.period)
+        cyc_ok = (same | (j >= per.unsqueeze(0))).all(0)
+        cert = cert | ((res.period != 0) & (res.period != 1) & cyc_ok)
     return pred, cert
 
 

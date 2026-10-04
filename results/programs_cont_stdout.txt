@@ -1,0 +1,5 @@
+== Pointer model, continuous state (ablation: no quantiser, no gate, no settle/write losses)  [0s]
+it 0 loss 2.3118 seq 0.000 move 0.00000 write 0.000 alpha 1.00 n16: acc 0.000 halt 1.00 addr 1.000 | n64: acc 0.000 halt 1.00 addr 1.000  [3s]
+it 500 loss 0.6888 seq 0.109 move 0.00000 write 0.000 alpha 1.00 n16: acc 0.005 halt 1.00 addr 1.000 | n64: acc 0.000 halt 1.00 addr 1.000  [154s]
+it 1000 loss 0.0479 seq 0.938 move 0.00003 write 0.000 alpha 1.00 n16: acc 0.940 halt 1.00 addr 1.000 | n64: acc 0.625 halt 1.00 addr 1.000  [304s]
+it 1500 loss 0.0013 seq 1.000 move 0.00001 write 0.000 alpha 1.00 n16: acc 1.000 halt 1.00 addr 1.000 | n64: acc 0.945 halt 1.00 addr 1.000  [456s]

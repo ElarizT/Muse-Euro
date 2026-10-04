@@ -1,0 +1,8 @@
+== Tessera-2D (discrete)  [0s]
+it 0 loss 1.1754 seq 0.000 move 0.00000 write 0.000 alpha 0.00 k6: acc 0.000 halt 0.00 | k12: acc 0.000 halt 0.00  [87s]
+it 250 loss 0.3509 seq 0.000 move 0.00000 write 0.000 alpha 0.00 k6: acc 0.000 halt 0.11 | k12: acc 0.000 halt 0.00  [290s]
+it 500 loss 0.3208 seq 0.062 move 0.00720 write 0.000 alpha 0.00 k6: acc 0.000 halt 0.00 | k12: acc 0.000 halt 0.00  [512s]
+it 750 loss 0.3855 seq 0.125 move 0.00162 write 0.000 alpha 0.00 k6: acc 0.125 halt 0.38 | k12: acc 0.016 halt 0.27  [735s]
+it 1000 loss 0.0603 seq 0.938 move 0.00408 write 0.000 alpha 0.00 k6: acc 0.125 halt 0.14 | k12: acc 0.016 halt 0.00  [950s]
+it 1250 loss 0.0887 seq 0.844 move 0.00282 write 0.000 alpha 0.00 k6: acc 0.156 halt 0.31 | k12: acc 0.016 halt 0.05  [1172s]
+it 1500 loss 0.2305 seq 0.438 move 0.07146 write 0.000 alpha 0.00 k6: acc 0.016 halt 0.00 | k12: acc 0.000 halt 0.00  [1399s]

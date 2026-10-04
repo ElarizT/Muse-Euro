@@ -100,10 +100,11 @@ stops when the surface is still.
    skills live in the small rule.
 6. **Answers are equilibria, not sequences.** Any part of the answer can be revised until
    the whole workspace is consistent. Nothing is committed early.
-7. **Locality, weight sharing and discreteness are inductive biases for algorithms.** A
-   rule that cannot see absolute position or problem size, and whose states form a finite
-   alphabet, can only represent size-independent procedures. What it learns on small
-   problems is what it runs on large ones.
+7. **Locality, weight sharing and input injection are inductive biases for algorithms;
+   discreteness makes them checkable.** A rule that cannot see absolute position or
+   problem size can only represent size-independent procedures. What it learns on small
+   problems is what it runs on large ones. With a finite alphabet, the configurations it
+   relies on can be enumerated and verified.
 
 ---
 
@@ -382,20 +383,32 @@ cellular automaton over its alphabet for T steps, and with pointer links any ran
 procedure. Unbounded steps give Turing-complete expressivity, not TC⁰. Representable is not
 learnable, but at least the architecture does not rule the solution out.
 
-**Local-to-global extrapolation (the role of discreteness).** Call a neighbourhood
-configuration (inputs and states of a cell and its neighbours) *exercised* if it occurs in
-some training run. Suppose the trained rule agrees with an ideal automaton A\* on every
-exercised configuration. Suppose also that a test run of any size only meets exercised
-configurations. Then, by induction over steps, the test run coincides with A\*'s run, and
-the answer is correct **at any size**. Problem size changes *how many* configurations there
-are, not *which*. Two conditions are needed for this to bite:
+**Local-to-global extrapolation.** Call a neighbourhood configuration (inputs and states of a
+cell and its neighbours) *exercised* if it occurs in some training run. Suppose the trained
+rule agrees with an ideal automaton A\* on every exercised configuration. Suppose also that
+a test run of any size only meets exercised configurations. Then, by induction over steps,
+the test run coincides with A\*'s run, and the answer is correct **at any size**. Problem
+size changes *how many* configurations there are, not *which*. Three ingredients make this
+bite:
 
-1. *Locality:* configurations must be small, so small problems can exercise them all.
-2. *Discreteness:* the configuration space must be finite. With continuous states, every run
-   visits new real-valued configurations. Rounding and drift push long runs into regions no
-   training run ever visited. This is the known failure of continuous recurrent reasoners
-   iterated past their training horizon, called "overthinking" (Bansal et al., 2022).
-   Section 8 tests this directly.
+1. *Locality and weight sharing.* Configurations are small, so small problems can exercise
+   them all. One rule is applied everywhere, so nothing can depend on absolute position or
+   size.
+2. *Input injection.* The problem is re-read at every step, so long runs stay anchored to
+   it.
+3. *Discreteness.* The configuration set is finite, so the condition above can actually be
+   *checked*: by enumerating the configurations a run meets, and the transitions the rule
+   applies to them. Exact fixed points also make stability a fact rather than an
+   empirical tendency. With continuous states, every run visits new real-valued
+   configurations, and nothing certifies them.
+
+What the experiments say about this (§8): ingredients 1 and 2 do most of the work for
+*accuracy*. The continuous twin, the same network without the quantizer, extrapolates about
+as well as the discrete model on addition and does not drift over 2,000 steps. Prior work
+found continuous recurrent reasoners "overthinking" without input injection (Bansal et al.,
+2022); with it, we did not observe drift. Discreteness pays off elsewhere: in
+*certification*, *exact event-driven execution* and an *enumerable* rule. That is a
+narrower claim than this section originally made, and the evidence supports it.
 
 **Self-consistency instead of open-loop decoding.** A fixed point is a workspace in which
 every cell is consistent with its neighbourhood under the learned rule. All local

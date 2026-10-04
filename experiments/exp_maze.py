@@ -58,7 +58,7 @@ def train_tessera_maze(quantize, steps, log, seed=0):
         model.train()
         return " | ".join(f"k{k}: acc {v['acc']:.3f} halt {v['halt_rate']:.2f}" for k, v in r.items())
 
-    train_tessera(model, sample, steps, lr=2e-3, log=log, eval_fn=ev, eval_every=250,
+    train_tessera(model, sample, steps, lr=1e-3, log=log, eval_fn=ev, eval_every=250,
                   settle_w=(lambda it: 1.0 if alpha(it) > 0 else 0.0) if quantize else 0.0, write_w=0.0,
                   select_fn=lambda: validation_score(model), alpha_fn=alpha)
     return model

@@ -21,3 +21,5 @@ exact_links chain_addsub 4096 {'acc': 0.75, 'certified': 0.949999988079071, 'ste
 learned_links chain_addsub 16 {'acc': 1.0, 'certified': 1.0, 'steps_mean': 18.514999389648438, 'eff_depth_mean': 15.0, 'updates_per_cell': 10.436249732971191}
 learned_links chain_addsub 64 {'acc': 0.9599999785423279, 'certified': 0.9850000143051147, 'steps_mean': 71.75, 'eff_depth_mean': 63.0, 'updates_per_cell': 34.857967376708984}
 learned_links chain_addsub 256 {'acc': 0.6600000262260437, 'certified': 0.7850000262260437, 'steps_mean': 330.2099914550781, 'eff_depth_mean': 255.0, 'updates_per_cell': 131.41714477539062}
+learned_links chain_addsub 1024 {'acc': 0.009999999776482582, 'certified': 0.10999999940395355, 'steps_mean': 1883.5899658203125, 'eff_depth_mean': 1023.0, 'updates_per_cell': 567.2362670898438}
+learned_links chain_addsub 4096 {'acc': 0.0, 'certified': 0.0, 'steps_mean': 8242.0, 'eff_depth_mean': 4095.0, 'updates_per_cell': 2008.4954833984375}
