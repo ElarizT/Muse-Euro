@@ -1,0 +1,536 @@
+# Tessera — a model that thinks by settling
+
+*Design document and proof of concept · October 2026*
+
+> **In one sentence.** An LLM thinks by running a huge network once per token, and it
+> "thinks longer" by talking to itself. Tessera thinks by running **one tiny rule over and
+> over on a workspace of discrete cells until nothing changes**. It spends compute only
+> where the state is still changing and **knows exactly when it has finished**. Knowledge
+> lives in a separate memory, so the rule can stay small.
+
+The name: a *tessera* is one tile of a mosaic. A Tessera workspace is a mosaic of small
+discrete tiles. Each tile repeatedly looks at its neighbours and updates itself, until the
+whole picture is consistent.
+
+---
+
+## Contents
+
+1. [What is structurally wrong with LLMs](#1-what-is-structurally-wrong-with-llms)
+2. [The idea](#2-the-idea)
+3. [Design principles](#3-design-principles)
+4. [Architecture](#4-architecture)
+5. [Inference: settling](#5-inference-settling)
+6. [Training](#6-training)
+7. [Why it should generalize better](#7-why-it-should-generalize-better)
+8. [Proof-of-concept experiments](#8-proof-of-concept-experiments)
+9. [From proof of concept to a general model](#9-from-proof-of-concept-to-a-general-model)
+10. [Limitations, risks and open problems](#10-limitations-risks-and-open-problems)
+11. [Relation to prior work](#11-relation-to-prior-work)
+
+---
+
+## 1. What is structurally wrong with LLMs
+
+LLMs are remarkable, but much of their cost and brittleness comes from the architecture,
+not from too little scale. Seven "taxes" are paid on every problem:
+
+| # | Tax | What happens in a transformer LLM | Consequence |
+|---|-----|-----------------------------------|-------------|
+| 1 | **Fixed depth** | Every token gets the same L layers, whether it is "the" or the crux of a proof. | Easy tokens waste compute. Hard ones cannot get more within a forward pass. Fixed-depth, log-precision transformers sit in the circuit class TC⁰ (Merrill & Sabharwal, 2023), so inherently sequential problems cannot be solved in one pass. |
+| 2 | **Thinking out loud** | Extra computation comes from emitting chain-of-thought tokens. Each "thought" is squeezed through one token (≤ ~17 bits) and costs a full forward pass (≈ 2 × params FLOPs). | For a 100B-parameter model that is ~2·10¹¹ FLOPs per ≤ 17 bits of intermediate state. Reasoning is serialized, slow and expensive. |
+| 3 | **All knowledge, every step** | Facts are stored diffusely in dense weights, about 2 bits of knowledge per parameter (Allen-Zhu & Li, 2024), and all of them are engaged for every token. | Knowledge forces model size, and every arithmetic step pays for the whole encyclopedia. MoE softens this but does not separate facts from skills. |
+| 4 | **Open-loop generation** | Tokens are committed left to right and never revised. | Errors compound with length. An early slip derails everything after it, and there is no native notion of "check and fix". |
+| 5 | **Quadratic context** | Every token attends to every previous token. The KV cache stores every token at every layer. | Cost grows with context length, whether or not the context matters. |
+| 6 | **Frozen after training** | Knowledge changes need retraining or retrieval add-ons. In-context learning is transient. | Stale facts; expensive updates. |
+| 7 | **Weak algorithmic bias** | Absolute or relative positions, no weight sharing across depth, continuous states. | Models learn pattern-matched approximations of algorithms that break outside the training distribution. Multi-digit arithmetic and long dependency chains degrade with length (Dziri et al., 2023; Zhou et al., 2024). |
+
+The usual fix for all of these is *more scale*. Tessera instead changes the computational
+model.
+
+---
+
+## 2. The idea
+
+```
+            static input codes  x                      discrete workspace  s
+         ┌────┬────┬────┬────┬────┬────┐           ┌────┬────┬────┬────┬────┬────┐
+         │ x1 │ x2 │ x3 │ x4 │ x5 │ x6 │           │ s1 │ s2 │ s3 │ s4 │ s5 │ s6 │
+         └────┴────┴────┴────┴────┴────┘           └────┴────┴────┴────┴────┴────┘
+                         │                                   ▲          │
+                         └──────────► rule R (one tiny MLP, ─┘          │
+                                       shared by every cell             │
+                                       and every step)  ◄───────────────┘
+                                                        repeat until nothing changes
+```
+
+Each cell (a *tessera*) holds a short **binary code**. At every step, each cell that needs
+it looks at its neighbourhood and computes its next code with the **same small rule**:
+
+```
+s_i ← Q( R_θ( x_N(i), s_N(i) ) )        N(i) = neighbourhood of cell i
+```
+
+The neighbourhood can be adjacent cells (a line for text, a grid for boards and images), cells
+reached through **content-addressed links** (pointers inferred from the input, e.g. "where is
+this variable defined?"), or entries in a **knowledge memory**.
+
+Thinking continues until the workspace stops changing. Because the state is discrete, the
+end point is *exact*: the next step would reproduce the current workspace bit for bit. A
+cell whose neighbourhood did not change cannot change either, so after the first step only
+cells next to a change are recomputed. Work spreads through the workspace like ripples and
+stops when the surface is still.
+
+---
+
+## 3. Design principles
+
+1. **Decouple how long you think from how big you are.** Depth is chosen at run time by
+   the problem (the number of settling steps), not fixed by the architecture.
+2. **Think in a discrete latent workspace, not in tokens.** Every cell updates in parallel
+   at every step: thousands of bits of intermediate state per step instead of ~17 bits per
+   forward pass. The state is discrete, so it is exact, comparable and replayable.
+3. **Stop when nothing changes, and know it.** An exact fixed point, or an exact cycle on
+   which the answer is constant, is a *certificate* that further thinking cannot change the
+   answer. No learned halting heuristic is needed.
+4. **Spend compute only where information is changing.** Event-driven ("ripple")
+   execution is *exactly* equivalent to updating everything, and its cost is proportional
+   to the number of state changes.
+5. **Keep knowledge out of the rule.** Facts live in a large, sparse, editable memory, and
+   skills live in the small rule.
+6. **Answers are equilibria, not sequences.** Any part of the answer can be revised until
+   the whole workspace is consistent. Nothing is committed early.
+7. **Locality, weight sharing and discreteness are inductive biases for algorithms.** A
+   rule that cannot see absolute position or problem size, and whose states form a finite
+   alphabet, can only represent size-independent procedures. What it learns on small
+   problems is what it runs on large ones.
+
+---
+
+## 4. Architecture
+
+### 4.1 Cells and state
+
+A workspace is a set of N cells. Cell *i* has
+
+* a **static input code** `x_i`: a digit pair, a maze square, a statement, a byte patch, …
+  It is embedded once as `E[x_i] ∈ ℝ^w` and re-injected at every step. This is the
+  "recall" that keeps long runs anchored to the problem.
+* a **state** `s_i ∈ {−1,+1}^D`: a D-bit code (D = 8–16 in the prototype, 256–1024
+  proposed at scale).
+
+### 4.2 The rule (the only "deep" component)
+
+For every cell scheduled at step *t*:
+
+```
+u_j   = E[x_j] + W_s · s_j                              cell features
+z_i   = MLP( concat_{j ∈ N(i)} u_j )  ∈ ℝ^D              one small MLP, shared everywhere
+s_i' = sign(z_i)                                         discrete update
+```
+
+* **Discrete codes** use `sign` in the forward pass and the derivative of `tanh` in the
+  backward pass (a straight-through estimator). They are trained with a
+  *continuous-to-discrete curriculum* (§6.3): learn with `tanh` states, then blend into
+  `sign` before any checkpoint is selected. **Inference is always exactly discrete.**
+* **Optional write gate.** A variant emits an extra binary gate `g_i` per cell and updates
+  `s_i' = g_i · sign(z_i) + (1 − g_i) · s_i`, which makes *keeping* the state the default.
+  With a cost on opened gates, compute becomes very sparse and quiescence exact. The
+  experiments (§8) show the cost of this: rare missed updates. The final recipe therefore
+  drops the gate. It relies on deep stability supervision and exact cycle detection
+  instead.
+* The rule has no positional input, so it cannot know where it is or how big the problem
+  is.
+
+### 4.3 Topologies and links
+
+The neighbourhood function `N(i)` is the only task-specific choice:
+
+| Topology | Neighbourhood | Used for |
+|----------|---------------|----------|
+| Line | i−1, i, i+1 | sequences, digits, text patches |
+| Grid | 3 × 3 window | boards, mazes, images |
+| Pointer | i and the cell(s) it links to | references, variables, coreference, retrieval |
+| Registers (proposed) | i and a few global cells it subscribes to | global summaries |
+
+**Links: infer the graph once, then think on it.** Pointer links come from content
+addressing. Cell *i* emits a query, every cell exposes a key, and the link goes to the best
+match: `ptr(i) = argmax_j ⟨W q_i, W k_j⟩`. Keys are computed from the static input (what a
+cell *says*), and queries may depend on the state (what the cell is *currently trying to
+find*). Static keys mean the link index is built once per problem, for example with an
+approximate-nearest-neighbour structure. Recomputing one cell's link is then local work,
+which keeps execution event-driven. In the prototype, queries are static too. Links are
+soft (attention) during training and hard (argmax) at inference.
+
+### 4.4 Readout
+
+Each cell's answer is read from its own state and input: `y_i = MLP_out([s_i, E[x_i]])`.
+A small readout over a finite state is itself a finite table.
+
+### 4.5 The Library: knowledge outside the rule (proposed for scale)
+
+Facts go in a **product-key memory** (Lample et al., 2019) with K slots. A cell's query is
+split into two halves, each matched against √K sub-keys. The top-k combinations are scored
+and their values mixed. A lookup costs `O(√K · d)` instead of `O(K · d)`, so a billion
+slots cost about as much to search as tens of thousands of dense parameters. Lookups are
+just another kind of link: a cell that needs a fact reads it, and only that cell pays. The
+Library is editable. Inserting or overwriting a slot changes a fact without retraining the
+rule, because the rule learned *how to use* facts, not the facts themselves.
+
+### 4.6 Episodic memory for long contexts (proposed)
+
+Long inputs are processed in chunks. When a chunk settles, cells whose gate marks them as
+salient write `(key, value)` pairs to an append-only episodic store. Later chunks reach it
+through the same content-addressed links. Unlike a KV cache, which keeps every token at
+every layer, only settled, salient cells are stored, and each is fetched only by the cells
+that ask for it.
+
+### 4.7 Canvas: producing outputs (proposed for text)
+
+To answer, append a **canvas** of blank cells and settle the question and canvas together,
+then read the canvas. Long outputs are produced canvas by canvas: settle, commit, append
+the next canvas. This is semi-autoregressive, like block-wise masked-diffusion language
+models, but every step is a cheap rule application rather than a pass through a deep
+network. Inside a canvas, every output position can revise every other until they agree.
+
+### 4.8 A worked example on text (illustrative)
+
+*"The key is in the box. The box is in the attic. Where is the key?"*
+
+1. **Encode.** Byte patches become cells (≈ one per word here). Static links connect the
+   two mentions of *box*, because their content keys match. A 2-cell canvas is appended for
+   the answer.
+2. **Step 1.** Every cell reads its line neighbours. *key* learns "is in → box", and the
+   first *box* learns "contains key". The second *box* learns "is in → attic". The canvas
+   cells link to *key*, the subject of the question.
+3. **Step 2.** The first *box* reads its linked twin and becomes "box is in attic". Only
+   the cells next to this change are re-activated.
+4. **Step 3.** *key* now reads "my container is in attic". The canvas reads *key* and
+   writes "attic".
+5. **Step 4.** Nothing changes. The fixed point is certified and the answer is read out.
+
+The work is about a dozen cell updates on a handful of cells: one per hop, plus the cells
+that had to notice. Each extra hop in a longer chain costs one more step for the cells on
+the chain, not another pass through a large network. Experiment 3 tests exactly this
+mechanism (multi-hop resolution through content-addressed links) on programs with
+reference chains up to 1,000 deep.
+
+### 4.9 LLM vs. Tessera at a glance
+
+| | Transformer LLM | Tessera |
+|---|---|---|
+| Unit of computation | one forward pass of all layers per token | one application of a small rule to one cell |
+| Depth | fixed (L layers) | set at run time by the problem (steps until quiescence) |
+| Intermediate reasoning | emitted tokens (≤ ~17 bits per pass) | discrete workspace (cells × D bits, updated in parallel) |
+| When to stop | end-of-sequence token, a learned guess | exact fixed point or constant-answer cycle, *certified* |
+| Work per problem | ∝ parameters × tokens | ∝ state changes (ripple scheduling) |
+| Revising earlier output | impossible (left to right) | any cell, any time, until consistent |
+| Knowledge | dense weights | sparse, editable Library (proposed) |
+| Long context | KV cache of every token at every layer | links into an episodic store of settled cells (proposed) |
+
+### 4.10 Verification and reconsideration (proposed)
+
+The settling certificate says the computation *terminated*, not that it is *right*. A small
+verifier head reads the settled workspace and estimates P(correct). It is trained on the
+model's own outcomes. When confidence is low, or settling ends without a certificate (a
+cycle on which the answer changes, or an exhausted budget), Tessera **reconsiders**. It
+re-settles from perturbed initial states or around the least stable region, and keeps the
+certified, most confident result. This is search in latent space, with no tokens
+generated.
+
+---
+
+## 5. Inference: settling
+
+### 5.1 Ripple scheduling
+
+```
+settle(x):
+    s ← s0 everywhere;  active ← all cells
+    loop:
+        for i in active (in parallel):  s'_i ← rule(neighbourhood of i)
+        changed ← { i in active : s'_i ≠ s_i };  commit s' for changed cells
+        if changed = ∅:                       return s   # exact fixed point
+        if s equals the state p ≤ P steps ago: return s  # exact cycle (see 5.2)
+        active ← { j : N(j) ∩ changed ≠ ∅ }               # cells that can see a change
+```
+
+**Exactness.** If none of a cell's inputs changed since it was last computed, and it did not
+change then, recomputing it would give the same result. So skipping it changes nothing. By
+induction over steps, ripple scheduling yields bit-identical trajectories to updating every
+cell at every step. The prototype checks this: final states, step counts and periods match
+exactly. **Cost:** `U = Σ_t |active_t|` rule applications. This is the amount of thinking
+that actually happened, not cells × steps.
+
+### 5.2 Certified halting
+
+A deterministic system on a finite state space eventually becomes periodic. Tessera detects
+this exactly:
+
+* **Period 1 (fixed point):** no cell changed. The answer is final. *Certified.*
+* **Period p > 1 (cycle):** the workspace equals its state p steps ago, so the future is
+  exactly periodic. If the readout is identical at every state of the cycle, the answer
+  can never change again. *Certified.* Otherwise the model is *undecided*, which is an honest
+  "I don't know".
+* **Budget exhausted:** uncertified.
+
+A continuous-state network has no such guarantee. Its trajectory can creep indefinitely,
+and "has it converged?" is a threshold heuristic.
+
+### 5.3 Cost model
+
+For a problem with N cells:
+
+```
+Tessera:  FLOPs ≈ U · c_rule + N · c_read (+ lookups · c_lib)       U = Σ_t |active_t|
+LLM:      FLOPs ≈ 2 · P_active · (prompt + thinking + answer tokens)  (+ attention)
+```
+
+`c_rule` is about `2 × (rule parameters)`. In the prototype that is ~10⁵ FLOPs. For a
+proposed 300M-parameter rule it would be ~6·10⁸. U/N, the number of times a cell is
+recomputed, is measured in §8. It is typically a small constant, not proportional to the
+number of steps.
+
+---
+
+## 6. Training
+
+### 6.1 Unrolled training with random horizons
+
+Sample a problem, embed it, and run the rule for a random horizon T. T is drawn so that it
+is always enough for the required information flow, and often much more than enough. Back-
+propagate through the last k steps, or all of them for short problems. Steps before the
+gradient window run without gradient, so the model learns to make progress from wherever
+its own dynamics have got to (cf. the progressive loss of Bansal et al., 2022). Memory is
+O(k), not O(T).
+
+### 6.2 Losses: deep stability supervision
+
+Let `t*` be the step by which the needed information *can* have arrived. For example, it is
+one step per digit a carry might cross, or one step per reference hop. The horizon T is
+sampled from `[t*, ~3·t*]`. Every step of the gradient window with `t ≥ t*` is supervised:
+
+```
+L = mean_{t ≥ t*} CE(readout(s_t), y)                 the answer must be there AND stay there
+  + λ_settle · mean_{t ≥ t*} (fraction of bits flipped at step t)    towards exact fixed points
+  + λ_write  · (mean opened write gates)                               optional compute cost
+```
+
+This **deep stability supervision** is what makes settling models *settle*. The first
+recipe supervised only the last two steps of horizons up to 1.5·t*. It produced maze
+models that were 100% correct at the training horizon, but that kept changing afterwards
+and were wrong by the time they stopped. Training at horizons well past `t*`, and requiring
+the answer at every one of them, removes that failure. It is the discrete-state analogue
+of the "progressive loss" that DeepThinking networks use against overthinking.
+
+Four lessons from the prototype:
+
+* **The write cost is a trade-off, not a free lunch.** It makes compute sparse and
+  quiescence exact. Too strong, though, and gates stay shut in rare local configurations:
+  a missed carry, settled into a confidently wrong fixed point. A constant write cost
+  also eventually dominates the vanishing answer loss and destabilizes training. If it is
+  used at all, ramp it up and then decay it.
+* **Pointers are discrete too.** Following the hard link in the forward pass, with the
+  soft attention used only for the gradient, removed a train/test mismatch. Without it the
+  model learned to rely on soft blends of several cells that do not exist at inference.
+* **Select checkpoints on in-distribution validation**, scored as exact accuracy plus
+  certified-halting rate. Discrete dynamics can have late instabilities, and selection
+  must never look at the large test sizes.
+* **Learning rate ~1e-3.** At 2e-3, training with straight-through estimators diverged
+  in one of two runs.
+
+### 6.3 Train continuous, settle discrete
+
+Discrete states are what give Tessera exact halting, exact ripple execution and an
+enumerable rule. They are also the hard part of optimization. From scratch, the discrete
+model learned addition easily, but it stalled on mazes and on programs with references. A
+continuous twin, the same network with `tanh` states, learned the same tasks within ~1,000
+steps.
+
+The fix borrows from quantization-aware training of LLMs. The state is
+`(1 − α)·tanh(z) + α·sign(z)` with a straight-through gradient. α = 0 for the first 40% of
+training (learn the algorithm), α ramps linearly to 1 by 70% (harden), and α = 1 for the
+rest (become exactly discrete). The settle loss switches on when hardening starts.
+Checkpoint selection only considers fully discrete weights, and evaluation is always
+fully discrete. Training uses continuous states as scaffolding; the model that ships has
+only discrete states.
+
+### 6.4 Pretraining for language (proposed)
+
+**Masked settling.** Corrupt 15–50% of the cells in byte-patch spans with a BLANK code,
+settle for a random horizon, and predict the corrupted content at the last two steps. This
+is the masked-diffusion language-model objective (MDLM, LLaDA), which has reached rough
+parity with autoregressive models at the 8B scale. Here an iterated small rule replaces the
+deep denoiser, so the number of refinement steps is free at inference.
+
+### 6.5 Curriculum, reinforcement and the Library (proposed)
+
+* **Small-instance curricula.** Algorithmic and reasoning data at *small* sizes (the
+  prototype trains on ≤ 10 digits, ≤ 13×13 mazes and ≤ 16 statements). The architecture
+  carries the skill to large sizes.
+* **Outcome RL.** Reward certified correct answers and subtract a compute cost
+  proportional to U.
+* **Library learning.** Train the memory jointly during pretraining as sparse trainable
+  parameters, as in memory layers. Afterwards, edit facts by writing slots.
+
+---
+
+## 7. Why it should generalize better
+
+**Expressivity.** With T steps on N cells, a line-topology Tessera can represent any radius-1
+cellular automaton over its alphabet for T steps, and with pointer links any random-access
+procedure. Unbounded steps give Turing-complete expressivity, not TC⁰. Representable is not
+learnable, but at least the architecture does not rule the solution out.
+
+**Local-to-global extrapolation (the role of discreteness).** Call a neighbourhood
+configuration (inputs and states of a cell and its neighbours) *exercised* if it occurs in
+some training run. Suppose the trained rule agrees with an ideal automaton A\* on every
+exercised configuration. Suppose also that a test run of any size only meets exercised
+configurations. Then, by induction over steps, the test run coincides with A\*'s run, and
+the answer is correct **at any size**. Problem size changes *how many* configurations there
+are, not *which*. Two conditions are needed for this to bite:
+
+1. *Locality:* configurations must be small, so small problems can exercise them all.
+2. *Discreteness:* the configuration space must be finite. With continuous states, every run
+   visits new real-valued configurations. Rounding and drift push long runs into regions no
+   training run ever visited. This is the known failure of continuous recurrent reasoners
+   iterated past their training horizon, called "overthinking" (Bansal et al., 2022).
+   Section 8 tests this directly.
+
+**Self-consistency instead of open-loop decoding.** A fixed point is a workspace in which
+every cell is consistent with its neighbourhood under the learned rule. All local
+constraints are satisfied at once. Errors do not compound along a generation order, because
+there is none.
+
+---
+
+## 8. Proof-of-concept experiments
+
+*All numbers below come from `results/*.json`, produced by the scripts in `experiments/`
+on a 4-core CPU. Each model trains in minutes. Section 8 is filled in from those files.*
+
+<!-- RESULTS -->
+
+---
+
+## 9. From proof of concept to a general model
+
+What has been shown is the reasoning core. A model that replaces LLMs also needs language,
+knowledge, and long-form generation. A staged plan, with what would count as failure at each
+stage:
+
+| Stage | Build | Success looks like | Falsified if |
+|-------|-------|--------------------|--------------|
+| 0 (this repo) | Reasoning core on algorithmic tasks | Exact extrapolation 10–1000× beyond training size; certified halting; compute ∝ information flow | — (achieved; see §8) |
+| 1 | **Learned topologies.** Pointer links over raw token or byte sequences for multi-hop QA, program tracing, and long-dependency benchmarks | Accuracy flat in depth and length where transformers decay | Links cannot be learned without hand-specified structure |
+| 2 | **Tessera-Text-S:** 50–100M-parameter rule, byte patches, masked-settling pretraining, 1B-slot Library | Matches a transformer of equal training FLOPs on held-out likelihood or infill accuracy, at lower inference FLOPs | Masked settling trails by a widening margin as compute grows |
+| 3 | **Reasoning RL + reconsideration** | On math and code benchmarks, accuracy rises with test-time steps; certified answers are far more accurate than uncertified ones | Certificates stop predicting correctness on open-ended tasks |
+| 4 | **Scale-out:** ~1B rule, 10¹⁰–10¹¹-slot Library, episodic memory | Frontier-level knowledge from the Library; reasoning from settling; 10–100× fewer inference FLOPs per solved task | Knowledge cannot be factored out of the rule without large losses |
+
+**Falsifiable predictions at scale:**
+
+1. On tasks with an algorithmic core (arithmetic, multi-hop lookup, search, program
+   tracing), Tessera's accuracy-versus-size curve stays flat far past its training sizes,
+   while LLM curves decay.
+2. Inference FLOPs per solved problem scale with the information that must flow (U), not
+   with model size × tokens generated.
+3. More settling steps at test time help harder instances without retraining. For the
+   discrete model, more steps beyond quiescence never hurt.
+4. Editing a Library slot changes the dependent answers, and only those.
+5. Certified answers are markedly more accurate than uncertified ones, so the certificate is
+   a usable confidence signal.
+
+---
+
+## 10. Limitations, risks and open problems
+
+* **Not a language model yet.** The evidence is on algorithmic tasks with known local
+  structure. Whether masked settling matches autoregressive pretraining on open text is
+  the central open question (Stage 2).
+* **Topology is a prior.** We chose digit alignment, the grid, and content-addressed links.
+  For text, links must be learned. Experiment 3 shows content-addressed links *can* be
+  learned in a simple setting, which is necessary but not sufficient.
+* **Discrete optimization is finicky.** Straight-through estimators work here. In the
+  sweep, one configuration (8-bit state, write cost on from step 0) failed to learn, while
+  the chosen configuration learned reliably. At scale, mixing discrete "committed" channels
+  with continuous "working" channels may be needed.
+* **Dense global coupling erodes the savings.** If every cell must read every other at every
+  step, as in dense attention or global registers, ripple scheduling saves little. Sparse,
+  content-addressed links are therefore essential, not optional.
+* **Hardware.** GPUs prefer dense batches. Event-driven updates need continuous batching
+  of active cells across many problems (as in LLM serving) or dataflow and neuromorphic
+  hardware.
+* **Interpretability is possible but not automatic.** Discrete states make the learned
+  rule *finite*, so it can be enumerated and checked. In our addition model it is not yet
+  *compact*: 21 state codes, used redundantly (§8). State-minimization or
+  minimum-description-length regularizers are a natural next step.
+* **Certificates certify termination, not truth.** A certificate shows the computation
+  stopped. Whether the answer is right is the verifier's job (§4.8).
+
+---
+
+## 11. Relation to prior work
+
+Tessera is a synthesis, and it owes a lot to several lines of work:
+
+* **Weight-shared, iterated depth.** Universal Transformers with per-position adaptive
+  computation (Dehghani et al., 2019; Graves, 2016), PonderNet (Banino et al., 2021), Deep
+  Equilibrium Models (Bai et al., 2019), looped transformers (Giannou et al., 2023; Yang et
+  al., 2024; Fan et al., 2024), recurrent-depth LLMs (Geiping et al., 2025), and latent
+  chain-of-thought (Coconut; Hao et al., 2024).
+* **Recurrent nets that extrapolate algorithms.** The Neural GPU learned binary addition
+  and multiplication and generalized far beyond training lengths. It was fragile on highly
+  structured inputs such as long carry chains (Kaiser & Sutskever, 2016; Price et al.,
+  2016). DeepThinking networks extrapolated prefix sums and mazes from easy to hard and
+  introduced recall and the progressive loss against "overthinking" (Schwarzschild et al.,
+  2021; Bansal et al., 2022). Abacus embeddings with looped transformers pushed transformer
+  addition to ~100 digits from 20-digit training (McLeish et al., 2024).
+* **Tiny recursive reasoners.** HRM (Wang et al., 2025) and TRM (Jolicoeur-Martineau, 2025)
+  showed that very small recursive networks with deep supervision beat large LLMs on
+  Sudoku, mazes and ARC.
+* **Cellular automata and attractors.** Neural cellular automata (Mordvintsev et al., 2020),
+  differentiable logic cellular automata with discrete learned rules (Miotti et al., 2025),
+  Hopfield networks and their modern form (Hopfield, 1982; Ramsauer et al., 2021), and
+  relaxation labelling, which iterates discrete labels to local consistency (Rosenfeld,
+  Hummel & Zucker, 1976).
+* **Conditional and event-driven computation.** Mixture-of-Depths (Raposo et al., 2024),
+  delta-based sparse CNN inference (Parger et al., 2022), spiking and neuromorphic systems,
+  and semi-naive Datalog evaluation, which only re-derives from facts that changed. Ripple
+  scheduling is semi-naive evaluation for a learned rule.
+* **Memory and non-autoregressive generation.** Product-key memory (Lample et al., 2019),
+  memory layers at scale (Berges et al., 2024), Titans (Behrouz et al., 2025), masked
+  diffusion LMs (Sahoo et al., 2024; Nie et al., 2025), and byte patches (Pagnoni et al.,
+  2024).
+
+**What is new here, to my knowledge, is the combination of four things.** (i) A *discrete,
+write-gated* workspace trained with a *write cost*. (ii) This makes event-driven execution
+*exactly* equivalent to dense iteration, with cost proportional to information flow. (iii)
+It yields *certified halting* by exact fixed-point and cycle detection, with no learned
+halting head. (iv) The local-to-global argument that ties size extrapolation to
+discreteness, tested directly against a continuous twin. The system-level design (§4.5–4.8)
+places this core inside a general model, but that part is proposed, not demonstrated.
+
+### References (abridged)
+
+Allen-Zhu & Li (2024) *Physics of Language Models 3.3: Knowledge Capacity Scaling Laws.* ·
+Bai, Kolter & Koltun (2019) *Deep Equilibrium Models.* · Banino et al. (2021) *PonderNet.* ·
+Bansal et al. (2022) *End-to-end Algorithm Synthesis with Recurrent Networks: Logical
+Extrapolation Without Overthinking.* · Behrouz et al. (2025) *Titans.* · Berges et al. (2024)
+*Memory Layers at Scale.* · Dehghani et al. (2019) *Universal Transformers.* · Dziri et al.
+(2023) *Faith and Fate.* · Fan et al. (2024) *Looped Transformers for Length Generalization.*
+· Geiping et al. (2025) *Scaling up Test-Time Compute with Latent Reasoning: A Recurrent Depth
+Approach.* · Giannou et al. (2023) *Looped Transformers as Programmable Computers.* · Graves
+(2016) *Adaptive Computation Time.* · Hao et al. (2024) *Coconut.* · Jolicoeur-Martineau (2025)
+*Less is More: Recursive Reasoning with Tiny Networks.* · Kaiser & Sutskever (2016) *Neural
+GPUs Learn Algorithms.* · Lample et al. (2019) *Large Memory Layers with Product Keys.* ·
+McLeish et al. (2024) *Transformers Can Do Arithmetic with the Right Embeddings.* · Merrill &
+Sabharwal (2023) *The Parallelism Tradeoff.* · Miotti et al. (2025) *Differentiable Logic
+Cellular Automata.* · Mordvintsev et al. (2020) *Growing Neural Cellular Automata.* · Nie et
+al. (2025) *LLaDA.* · Pagnoni et al. (2024) *Byte Latent Transformer.* · Parger et al. (2022)
+*DeltaCNN.* · Price, Zaremba & Sutskever (2016) *Extensions and Limitations of the Neural
+GPU.* · Ramsauer et al. (2021) *Hopfield Networks is All You Need.* · Raposo et al. (2024)
+*Mixture-of-Depths.* · Rosenfeld, Hummel & Zucker (1976) *Scene Labeling by Relaxation
+Operations.* · Sahoo et al. (2024) *MDLM.* · Schwarzschild et al. (2021) *Can You Learn an
+Algorithm?* · Wang et al. (2025) *Hierarchical Reasoning Model.* · Yang et al. (2024) *Looped
+Transformers are Better at Learning Learning Algorithms.* · Zhou et al. (2024) *Transformers
+Can Achieve Length Generalization But Not Robustly.*

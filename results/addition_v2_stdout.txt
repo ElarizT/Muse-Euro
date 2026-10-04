@@ -1,0 +1,7 @@
+== Tessera (discrete)  [0s]
+it 0 loss 3.4210 seq 0.000 move 0.00562 write 0.269 n10: acc 0.000 halt 0.88 | n100: acc 0.000 halt 0.17  [27s]
+it 500 loss 0.4249 seq 0.445 move 0.00049 write 0.105 n10: acc 0.309 halt 1.00 | n100: acc 0.000 halt 0.98  [110s]
+it 1000 loss 0.0708 seq 0.984 move 0.00037 write 0.088 n10: acc 0.980 halt 1.00 | n100: acc 0.762 halt 1.00  [194s]
+it 1500 loss 0.0082 seq 1.000 move 0.00000 write 0.045 n10: acc 0.988 halt 1.00 | n100: acc 0.910 halt 1.00  [259s]
+it 2000 loss 0.5245 seq 0.352 move 0.00000 write 0.023 n10: acc 0.188 halt 1.00 | n100: acc 0.000 halt 1.00  [346s]
+it 2500 loss nan seq 0.000 move nan write nan n10: acc 0.000 halt 0.00 | n100: acc 0.000 halt 0.00  [433s]

@@ -1,0 +1,43 @@
+{
+  "params": 807434,
+  "random": {
+    "10": {
+      "acc": 1.0,
+      "flops_per_problem": 17577472
+    },
+    "20": {
+      "acc": 0.09666666388511658,
+      "flops_per_problem": 33987072
+    },
+    "50": {
+      "acc": 0.0,
+      "flops_per_problem": 85673472
+    },
+    "100": {
+      "acc": 0.0,
+      "flops_per_problem": 180009472
+    },
+    "200": {
+      "acc": 0.0,
+      "flops_per_problem": 399401472
+    },
+    "500": {
+      "acc": 0.0,
+      "flops_per_problem": 1303337472
+    },
+    "1000": {
+      "acc": 0.0,
+      "flops_per_problem": 3629097472
+    }
+  },
+  "adversarial": {
+    "10": {
+      "acc": 1.0,
+      "flops_per_problem": 17577472
+    },
+    "100": {
+      "acc": 0.0,
+      "flops_per_problem": 180009472
+    }
+  }
+}
