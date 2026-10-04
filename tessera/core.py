@@ -14,12 +14,13 @@ of a workspace until the workspace stops changing:
   images) or content-addressed pointers (references, variables).
 
 Because the state is discrete and the rule deterministic:
-  * a fixed point is EXACT, so the model knows precisely when it is done
-    (quiescence = halting) and can run for 1000x more steps than it was trained
-    for without drifting;
-  * a cell whose neighbourhood did not change cannot change, so inference only
-    has to recompute cells next to a change ("reactive" settling). Total work is
-    proportional to the information that actually flows, not cells x depth.
+  * termination is EXACT and certifiable - a fixed point, a global cycle, or every
+    changing region cycling on its own - so the model knows precisely when more
+    thinking cannot change its answer (`certified_answer`);
+  * a cell whose neighbourhood did not change cannot change, so inference only has to
+    recompute cells next to a change (ripple / "reactive" settling). It is bit-identical
+    to dense settling, and its work is proportional to the information that actually
+    flows, not cells x steps.
 """
 from __future__ import annotations
 

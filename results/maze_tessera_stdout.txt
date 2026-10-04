@@ -10,3 +10,6 @@ it 1750 loss 0.0017 seq 1.000 move 0.00007 write 0.000 alpha 0.12 k6: acc 0.547 
 it 2000 loss 0.0007 seq 1.000 move 0.00042 write 0.000 alpha 0.33 k6: acc 0.609 halt 1.00 | k12: acc 0.141 halt 0.97  [2052s]
 it 2250 loss 0.0013 seq 1.000 move 0.00098 write 0.000 alpha 0.54 k6: acc 0.906 halt 1.00 | k12: acc 0.719 halt 0.97  [2372s]
 it 2500 loss 0.0011 seq 1.000 move 0.00089 write 0.000 alpha 0.75 k6: acc 0.875 halt 1.00 | k12: acc 0.594 halt 1.00  [2652s]
+it 2750 loss 0.0017 seq 1.000 move 0.00147 write 0.000 alpha 0.96 k6: acc 1.000 halt 1.00 | k12: acc 0.969 halt 0.98  [2982s]
+it 3000 loss 0.0015 seq 1.000 move 0.00128 write 0.000 alpha 1.00 k6: acc 1.000 halt 1.00 | k12: acc 1.000 halt 0.98  [3248s]
+it 3250 loss 0.0017 seq 1.000 move 0.00159 write 0.000 alpha 1.00 k6: acc 1.000 halt 1.00 | k12: acc 1.000 halt 0.98  [3556s]

@@ -137,10 +137,11 @@ s_i' = sign(z_i)                                         discrete update
   `sign` before any checkpoint is selected. **Inference is always exactly discrete.**
 * **Optional write gate.** A variant emits an extra binary gate `g_i` per cell and updates
   `s_i' = g_i · sign(z_i) + (1 − g_i) · s_i`, which makes *keeping* the state the default.
-  With a cost on opened gates, compute becomes very sparse and quiescence exact. The
-  experiments (§8) show the cost of this: rare missed updates. The final recipe therefore
-  drops the gate. It relies on deep stability supervision and exact cycle detection
-  instead.
+  With a *cost* on opened gates, compute becomes sparsest, but the experiments show the
+  price: rare missed updates (§8.2.5). The addition model that was selected, on
+  in-distribution error rate, uses the gate *without* a write cost. The program and maze
+  models use no gate; they rely on deep stability supervision and exact, region-wise
+  cycle detection instead.
 * The rule has no positional input, so it cannot know where it is or how big the problem
   is.
 
@@ -228,7 +229,7 @@ reference chains up to 1,000 deep.
 | Unit of computation | one forward pass of all layers per token | one application of a small rule to one cell |
 | Depth | fixed (L layers) | set at run time by the problem (steps until quiescence) |
 | Intermediate reasoning | emitted tokens (≤ ~17 bits per pass) | discrete workspace (cells × D bits, updated in parallel) |
-| When to stop | end-of-sequence token, a learned guess | exact fixed point or constant-answer cycle, *certified* |
+| When to stop | end-of-sequence token, a learned guess | exact fixed point, or exact cycles (global or per region) with a constant answer: *certified* |
 | Work per problem | ∝ parameters × tokens | ∝ state changes (ripple scheduling) |
 | Revising earlier output | impossible (left to right) | any cell, any time, until consistent |
 | Knowledge | dense weights | sparse, editable Library (proposed) |
@@ -256,9 +257,10 @@ settle(x):
     loop:
         for i in active (in parallel):  s'_i ← rule(neighbourhood of i)
         changed ← { i in active : s'_i ≠ s_i };  commit s' for changed cells
-        if changed = ∅:                       return s   # exact fixed point
-        if s equals the state p ≤ P steps ago: return s  # exact cycle (see 5.2)
-        active ← { j : N(j) ∩ changed ≠ ∅ }               # cells that can see a change
+        if changed = ∅:                        return s   # exact fixed point
+        if s equals the state p ≤ P steps ago:  return s   # exact global cycle (5.2)
+        if every changing region repeats itself: return s  # exact local cycles (5.2)
+        active ← { j : N(j) ∩ changed ≠ ∅ }                # cells that can see a change
 ```
 
 **Exactness.** If none of a cell's inputs changed since it was last computed, and it did not
@@ -318,8 +320,8 @@ the write gate it grows to ~300, because waiting cells keep recomputing (§8.3).
 ### 6.1 Unrolled training with random horizons
 
 Sample a problem, embed it, and run the rule for a random horizon T. T is drawn so that it
-is always enough for the required information flow, and often much more than enough. Back-
-propagate through the last k steps, or all of them for short problems. Steps before the
+is always enough for the required information flow, and often much more than enough.
+Backpropagate through the last k steps, or all of them for short problems. Steps before the
 gradient window run without gradient, so the model learns to make progress from wherever
 its own dynamics have got to (cf. the progressive loss of Bansal et al., 2022). Memory is
 O(k), not O(T).
@@ -641,7 +643,7 @@ stage:
 
 | Stage | Build | Success looks like | Falsified if |
 |-------|-------|--------------------|--------------|
-| 0 (this repo) | Reasoning core on algorithmic tasks | Exact extrapolation 10–1000× beyond training size; certified halting; compute ∝ information flow | — (achieved; see §8) |
+| 0 (this repo) | Reasoning core on algorithmic tasks | Accuracy that holds 100–1,000× beyond training size; certified halting; compute ∝ information flow | — (achieved on two of three tasks; see §8) |
 | 1 | **Learned topologies.** Pointer links over raw token or byte sequences for multi-hop QA, program tracing, and long-dependency benchmarks | Accuracy flat in depth and length where transformers decay | Links cannot be learned without hand-specified structure |
 | 2 | **Tessera-Text-S:** 50–100M-parameter rule, byte patches, masked-settling pretraining, 1B-slot Library | Matches a transformer of equal training FLOPs on held-out likelihood or infill accuracy, at lower inference FLOPs | Masked settling trails by a widening margin as compute grows |
 | 3 | **Reasoning RL + reconsideration** | On math and code benchmarks, accuracy rises with test-time steps; certified answers are far more accurate than uncertified ones | Certificates stop predicting correctness on open-ended tasks |
@@ -668,8 +670,10 @@ stage:
   structure. Whether masked settling matches autoregressive pretraining on open text is
   the central open question (Stage 2).
 * **Topology is a prior.** We chose digit alignment, the grid, and content-addressed links.
-  For text, links must be learned. Section 8.3 shows content-addressed links *can* be
-  learned in a simple setting, which is necessary but not sufficient.
+  For text, links must be learned. Section 8.3 uses a learned name matcher. It is right at
+  training sizes, but its error grows with the number of candidates, and it becomes the
+  first thing to fail. Learning links that stay exact at scale, or resolving symbols by
+  exact lookup, is open work.
 * **Discrete optimization is finicky.** From scratch, discrete training learned addition
   but stalled on programs and mazes. At learning rate 2e-3 it diverged in one of two runs,
   and a strong write cost caused late collapses. The continuous-to-discrete curriculum

@@ -494,7 +494,7 @@ def main():
     ap.add_argument("--quick", action="store_true")
     ap.add_argument("--only", default="")
     ap.add_argument("--lr", type=float, default=1e-3)
-    ap.add_argument("--write_w", type=float, default=0.05)
+    ap.add_argument("--write_w", type=float, default=0.0)   # selected recipe: gate, no write cost
     ap.add_argument("--const_write", action="store_true")
     ap.add_argument("--deep_sup", action="store_true")
     ap.add_argument("--harden", action="store_true", help="final recipe: continuous -> discrete curriculum")
@@ -514,7 +514,7 @@ def main():
     results = {"train_max_digits": TRAIN_MAX}
     torch.set_num_threads(args.threads)
 
-    only = set(args.only.split(",")) if args.only else {"tessera", "cont", "cont_plain", "nar", "ar"}
+    only = set(args.only.split(",")) if args.only else {"tessera", "cont_plain", "cont_plain_extra", "nar", "ar"}
 
     if "tessera" in only:
         log("== Tessera (discrete)")

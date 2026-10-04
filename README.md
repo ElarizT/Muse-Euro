@@ -11,9 +11,9 @@ nothing changes**:
 - **Compute goes only where the state is changing.** Event-driven "ripple" execution is
   *exactly* equivalent to updating everything, and costs work ∝ the information that has
   to flow.
-- **It knows exactly when it is done.** The state is discrete, so an exact fixed point (or
-  an exact cycle on which the answer is constant) *certifies* that more thinking cannot
-  change the answer.
+- **It knows exactly when it is done.** The state is discrete, so an exact fixed point,
+  or exact cycles (globally or region by region) on which the answer is constant,
+  *certifies* that more thinking cannot change the answer.
 - **Knowledge stays out of the rule.** It belongs in a sparse, editable memory (proposed),
   so the reasoning core can stay tiny.
 
@@ -34,10 +34,12 @@ argument, all results, the roadmap to a general model, and limitations.
 | 10,000 | 93.3% | — | — |
 | worst case `999…9 + 1` | **100% at 10,000 digits** | 0% at 100 digits | 0% even at 10 digits |
 
-Every Tessera answer above comes with an exact **termination certificate**. Ripple
-scheduling recomputes each digit's cell only ~4 times, so a 10,000-digit sum costs
-~3.6·10⁹ FLOPs. The worst case `999…9 + 1` makes Tessera think for 10,004 steps; random
-numbers of the same length settle in tens of steps.
+Tessera's answers come with an exact **termination certificate**: 100% of them up to
+2,000 digits, and 98.3% at 5,000 and 10,000. Ripple scheduling recomputes each digit's cell
+only ~4 times, so a 10,000-digit sum costs ~3.6·10⁹ FLOPs. The worst case `999…9 + 1` makes
+Tessera think for 10,004 steps; random numbers of the same length settle in tens of steps.
+A continuous-state twin of the same network (Tessera-C) reaches similar accuracy, as the
+caveats below note.
 
 ![Addition accuracy vs. number length](results/figures/addition_accuracy.png)
 
@@ -76,31 +78,43 @@ large sizes is *name matching*, not reasoning: with exact names, the same rule s
 
 ```
 tessera/
-  core.py          the model: discrete gated state, topologies (line / grid / pointer),
-                   dense and ripple settling, exact cycle detection, certification, training loss
-  tasks.py         problem generators: addition, mazes, programs with references
-  baselines.py     transformer (RoPE; encoder or causal decoder with KV cache), fixed-depth CNN
+  core.py                  the model: discrete state (optional write gate), topologies
+                           (line / grid / pointer), dense and ripple settling, exact global
+                           and region-wise cycle detection, certification, training loss
+  tasks.py                 generators: addition, mazes, programs with references
+  baselines.py             transformer (RoPE; encoder or causal decoder with KV cache), CNN
 experiments/
-  exp_addition.py  Experiment 1 (+ ablations, rule extraction, overthinking test)
-  exp_maze.py      Experiment 2
-  exp_programs.py  Experiment 3
-  make_figures.py  figures -> results/figures/
-  make_report.py   tables  -> results/RESULTS.md
-results/           JSON results, logs, figures, RESULTS.md
-docs/TESSERA.md    the design document
+  exp_addition.py          addition: Tessera-D/-C, transformers, rule extraction, long runs
+  exp_addition_ablation.py three discrete recipes compared
+  exp_programs.py          programs: Tessera-D/-C, set transformer
+  exp_programs_oracle.py   programs with exact name lookup; +/- chains up to 4,095 hops
+  exp_maze.py              mazes: Tessera-D/-C, fixed-depth CNN
+  make_figures.py          figures -> results/figures/
+  make_report.py           tables  -> results/RESULTS.md
+results/                   JSON results, logs, figures, RESULTS.md
+checkpoints/               trained Tessera weights (transformer weights are not committed)
+docs/TESSERA.md            the design document
 ```
 
 ## Reproduce
 
-CPU only. Each model trains in minutes on 4 cores.
+CPU only (4 cores). Each model trains in 10–40 minutes.
 
 ```bash
 pip install torch numpy matplotlib
-python -m experiments.exp_addition          # ~1 h including all baselines
-python -m experiments.exp_maze              # ~1 h
-python -m experiments.exp_programs          # ~40 min
+python -m experiments.exp_addition            # Tessera-D (selected recipe), Tessera-C, transformers
+python -m experiments.exp_addition --only tessera --write_w 0.05 --const_write --tag _v1  # write-cost recipe
+python -m experiments.exp_addition --only tessera --write_w 0 --const_write --deep_sup \
+       --harden --no_gate --tag _v5                                                        # no-gate recipe
+python -m experiments.exp_addition_ablation   # compares the three recipes
+python -m experiments.exp_programs            # Tessera-D, Tessera-C, set transformer
+python -m experiments.exp_programs_oracle     # exact name lookup, +/- chains
+python -m experiments.exp_maze                # Tessera-D, Tessera-C, CNN
 python -m experiments.make_figures && python -m experiments.make_report
 ```
+
+Model selection never looks at the large test sizes. For addition, the three discrete recipes
+were compared on their per-cell error rate over 20,000 *in-distribution* problems.
 
 ## Status, honestly
 

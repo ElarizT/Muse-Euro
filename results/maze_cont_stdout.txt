@@ -1,2 +1,6 @@
 == Tessera-2D continuous (ablation: no quantiser, no gate, no settle/write losses)  [0s]
 it 0 loss 1.1754 seq 0.000 move 0.00000 write 0.000 alpha 1.00 k6: acc 0.000 halt 1.00 | k12: acc 0.000 halt 1.00  [7s]
+it 250 loss 0.3138 seq 0.031 move 0.00000 write 0.000 alpha 1.00 k6: acc 0.078 halt 1.00 | k12: acc 0.000 halt 1.00  [228s]
+it 500 loss 0.3489 seq 0.000 move 0.00000 write 0.000 alpha 1.00 k6: acc 0.000 halt 1.00 | k12: acc 0.000 halt 1.00  [368s]
+it 750 loss 0.3803 seq 0.031 move 0.00000 write 0.000 alpha 1.00 k6: acc 0.062 halt 0.94 | k12: acc 0.000 halt 0.98  [553s]
+it 1000 loss 0.0206 seq 1.000 move 0.00076 write 0.000 alpha 1.00 k6: acc 0.031 halt 0.23 | k12: acc 0.000 halt 0.00  [759s]
