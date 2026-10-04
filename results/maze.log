@@ -7,3 +7,7 @@ it 1000 loss 0.0206 seq 1.000 move 0.00076 write 0.000 alpha 0.00 k6: acc 0.016 
 it 1250 loss 0.0044 seq 1.000 move 0.00038 write 0.000 alpha 0.00 k6: acc 0.906 halt 0.81 | k12: acc 0.734 halt 0.77  [1188s]
 it 1500 loss 0.1530 seq 0.562 move 0.00046 write 0.000 alpha 0.00 k6: acc 0.219 halt 0.17 | k12: acc 0.000 halt 0.00  [1423s]
 it 1750 loss 0.0017 seq 1.000 move 0.00007 write 0.000 alpha 0.12 k6: acc 0.547 halt 0.98 | k12: acc 0.062 halt 0.88  [1750s]
+it 2000 loss 0.0007 seq 1.000 move 0.00042 write 0.000 alpha 0.33 k6: acc 0.609 halt 1.00 | k12: acc 0.141 halt 0.97  [2052s]
+it 2250 loss 0.0013 seq 1.000 move 0.00098 write 0.000 alpha 0.54 k6: acc 0.906 halt 1.00 | k12: acc 0.719 halt 0.97  [2372s]
+== Fixed-depth CNN (20 layers)  [0s]
+it 0 loss 0.6651 k6: acc 0.000 | k12: acc 0.000  [3s]

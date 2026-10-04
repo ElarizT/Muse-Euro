@@ -212,7 +212,7 @@ network. Inside a canvas, every output position can revise every other until the
 
 The work is about a dozen cell updates on a handful of cells: one per hop, plus the cells
 that had to notice. Each extra hop in a longer chain costs one more step for the cells on
-the chain, not another pass through a large network. Experiment 3 tests exactly this
+the chain, not another pass through a large network. Section 8.3 tests exactly this
 mechanism (multi-hop resolution through content-addressed links) on programs with
 reference chains up to 1,000 deep.
 
@@ -420,9 +420,179 @@ there is none.
 ## 8. Proof-of-concept experiments
 
 *All numbers below come from `results/*.json`, produced by the scripts in `experiments/`
-on a 4-core CPU. Each model trains in minutes. Section 8 is filled in from those files.*
+on a 4-core CPU. Each model trains in 10–30 minutes. Full tables are in
+[`results/RESULTS.md`](../results/RESULTS.md).*
 
-<!-- RESULTS -->
+### 8.1 Protocol
+
+* **Train small, test large.** Every model sees only small instances: ≤ 10-digit numbers,
+  mazes ≤ 13×13 cells, programs ≤ 16 statements. Testing goes up to 1,000× larger.
+* **Same data for everyone.** All models get the same generators and comparable step
+  budgets. Transformers get *more* examples (6,000 vs 4,000 batches).
+* **Selection never sees the test sizes.** Checkpoints are chosen on in-distribution
+  validation only. For addition, three discrete recipes were compared on their per-cell
+  error rate over 20,000 *in-distribution* problems (≤ 10 digits). The gated recipe without
+  a write cost made zero errors and was selected (§8.2.5).
+* **Models.**
+  * **Tessera-D:** the discrete model, 52K parameters for addition.
+  * **Tessera-C:** its continuous twin, the same network with `tanh` states and no quantizer.
+  * **Transformers with RoPE, as in current LLMs:** an encoder that outputs every digit
+    at once, a decoder-only *autoregressive* model trained with the LLM recipe (digits
+    reversed, the most favourable format), and a set transformer for programs.
+  * **A fixed-depth CNN** for mazes.
+* **Exact match.** A problem counts only if *every* output digit or cell is right.
+
+### 8.2 Multi-digit addition
+
+![accuracy vs length](../results/figures/addition_accuracy.png)
+
+**8.2.1 Extrapolation.** Exact-match accuracy, random operands:
+
+| digits per number | Tessera-D (52K) | Tessera-C (52K) | encoder transformer (807K) | autoregressive transformer (796K) |
+|---|---|---|---|---|
+| 10 (training range) | 100% | 100% | 100% | 100% |
+| 20 | 100% | 100% | 9.7% | 0% |
+| 100 | ⟨A100⟩ | 99.7% | 0% | 0% |
+| 1,000 | ⟨A1000⟩ | 99.0% | 0% | — |
+| 5,000 | ⟨A5000⟩ | 98.3% | — | — |
+| 10,000 | ⟨A10000⟩ | — | — | — |
+| worst case 999…9 + 1 | 100% at 10,000 digits | 100% at 3,000 digits | 0% at 100 digits | **0% at 10 digits** |
+
+Both transformers are perfect inside the training range and collapse just outside it. The
+autoregressive model, trained exactly the way LLMs are, fails even on the
+*in-distribution* worst case `9999999999 + 1`. Both settling models carry the skill to
+numbers 500–1,000× longer than any they were trained on. Tessera-D does it with a
+16-bit-per-digit discrete workspace and a 52K-parameter rule.
+
+**8.2.2 Thinking time follows difficulty.**
+
+![steps vs carry chain](../results/figures/addition_adaptive.png)
+
+The number of settling steps tracks the longest carry chain (the information that must
+flow), not the number of digits. Random 10,000-digit problems settle in tens of steps; the
+worst case, where the carry crosses every digit, takes 10,004. No one told the model how
+long to think.
+
+**8.2.3 Compute.** With ripple scheduling, Tessera-D recomputes each cell about 4 times per
+problem, ⟨UPC⟩ on random 10,000-digit numbers, regardless of how many steps the settling
+takes. Ripple scheduling reproduced dense settling bit for bit in every check.
+
+![compute](../results/figures/addition_compute.png)
+
+| 1,000-digit problem | FLOPs | correct? |
+|---|---|---|
+| Tessera-D, ripple scheduling | ⟨F_R⟩ | ⟨A1000⟩ |
+| Tessera-D, every cell every step | ⟨F_D⟩ | same answers |
+| encoder transformer, one pass | 3.6·10⁹ | 0% |
+| autoregressive transformer (200 digits) | 1.7·10⁹ | 0% |
+
+![ripples](../results/figures/addition_ripples.png)
+
+The figure above shows *where* computation happens: a mark is a cell that changed state.
+On random numbers, activity dies out after a few steps everywhere except along carry
+chains. On 999…9 + 1, a single front crosses the number.
+
+**8.2.4 Certification, and what it does and does not promise.** Every Tessera-D answer
+above came with a certificate. Most instances end in an exact fixed point or a small exact
+cycle. At very large sizes, the workspace usually contains a few independent local
+oscillators: blinking cells in bits the readout ignores. Their joint period is the LCM of
+their periods, which global cycle detection may never see. *Local* certification (§5.2)
+resolves this. Each changing region is checked separately, against a boundary that
+provably stays constant, and every instance halted within 64 steps of its last real change.
+**A certificate proves the computation is over, not that it is right.** The rare errors
+Tessera-D makes (a missed carry in roughly one of 10⁵–10⁶ cells) are certified like
+everything else. Certification is a termination guarantee; correctness still needs the
+verifier of §4.10.
+
+**8.2.5 Discrete vs. continuous: what the quantizer buys, and what it costs.**
+
+* *Accuracy:* no advantage. Tessera-C extrapolates as well as Tessera-D, and with input
+  injection it did not drift even when run for 2,000 steps (training horizons ≤ 40).
+* *Stopping:* only Tessera-D can *prove* it is done. Tessera-C needs a tolerance and
+  stops when changes fall below it; nothing guarantees they stay below it.
+* *Event-driven execution:* exact for Tessera-D. For Tessera-C it needs a threshold that
+  trades accuracy for work. On 1,000-digit problems, skipping changes below 0.3 cost 6.7
+  points of accuracy (93.3%, 4.4 updates per cell). Below 0.1 it was exact again but cost
+  5.2 updates per cell, against ⟨UPC1000⟩ for the discrete model. The continuous model
+  has to *tune* that knob; the discrete one has no knob.
+* *Training:* discrete states are harder to optimize. That is why the final recipe trains
+  continuous first and hardens later (§6.3).
+* *Recipes:* the write gate with a write cost made compute sparsest but caused missed
+  carries (3.9·10⁻⁵ in-distribution cell error). The gate without a cost made zero errors
+  in 130,000 in-distribution cells. The no-gate curriculum recipe made 1.5·10⁻⁵.
+  Accuracy at length follows the in-distribution error rate, roughly `(1 − ε)^digits`,
+  which is why it is the right selection criterion.
+
+**8.2.6 Is the learned rule a readable program?** The rule is *finite*. On training-sized
+problems it uses ⟨CODES⟩ distinct state codes, so its behaviour can be enumerated exactly.
+It is not yet *compact*. The next state depends on exact digit pairs, not just digit sums.
+Over 50,000 distinct transitions were observed, and a lookup table built only from
+training-sized runs does not cover longer numbers. The rule is enumerable and checkable,
+but not yet human-readable. State-minimization and description-length penalties are the
+obvious next step.
+
+### 8.3 Programs that refer to each other by name
+
+Each statement is `v_j = op(v_ref, c) mod 10` with op ∈ {+, −, ×}, or a constant. Statements
+are shuffled and names are random, so every reference must be resolved by *content*. This
+is the core of multi-hop reasoning in context: "where was this defined, and what is it
+worth?"
+
+| programs | statements | Tessera-D, learned name matching | Tessera-D, exact name lookup | Tessera-C | set transformer (1.2M) |
+|---|---|---|---|---|---|
+| training mix | 16 | 100% | 100% | ⟨PC16⟩ | 73% |
+| training mix | 256 | 77.5% | 100% | ⟨PC256⟩ | 0% |
+| training mix | 1,024 | 1.5% | 97% | ⟨PC1024⟩ | 0% |
+| training mix | 4,096 | — | 95% | — | — |
+| one chain, + and − only | 16 (15 hops) | 100% | 100% | — | — |
+| one chain, + and − only | 256 (255 hops) | — | 98.5% | — | — |
+| one chain, + and − only | 1,024 (1,023 hops) | — | **91%** | — | — |
+| one chain, + and − only | 4,096 (4,095 hops) | — | 75% | — | — |
+
+* **Depth is the hard part for transformers.** The set transformer handles shallow
+  programs. But even *at training size* it gets only 9% of 15-hop chains right, and 0% at
+  256 statements and beyond.
+* **Tessera's settling extrapolates by two orders of magnitude.** Trained on chains of at
+  most 15 hops, Tessera-D resolves 1,023-hop chains, where every hop carries information,
+  91% of the time. It settles in about one step per hop (1,126 steps on average).
+* **The remaining failures are mostly naming, not reasoning.** With learned name
+  matching, link accuracy falls from 99.94% (64 statements) to 99.27% (1,024). A
+  1,024-statement program has ~7 wrong links on average, which is enough to break almost
+  every program. The *same trained rule* given exact links is right 97% of the time. In
+  a full system, discrete names should be resolved by exact (hashed) lookup, with learned
+  similarity reserved for fuzzy matches. That is a design lesson in its own right (§4.3).
+* **Multiplication by zero is a shortcut, and the model finds it.** On the mixed and
+  deep distributions, settling takes far fewer steps than the nominal reference depth.
+  A statement `x · 0` is known without its reference, so the dependency chain is cut.
+  The model learned to fire such cells immediately. The *effective* depth of those
+  programs is reported in `results/RESULTS.md`.
+* **Compute caveat.** Without the write gate, cells that are still waiting for
+  information keep recomputing. On 1,023-hop chains that is ~300 updates per cell instead
+  of a handful. The write gate fixes this, at the accuracy cost seen in §8.2.5. Getting
+  both is open work.
+
+### 8.4 Mazes
+
+⟨MAZE⟩
+
+### 8.5 What the experiments establish, and what they do not
+
+Established, at small scale:
+1. A ~50K-parameter rule that *settles* learns algorithms from small instances and runs
+   them on instances 100–1,000× larger. Transformers with 15–25× more parameters, trained
+   on the same data the way LLMs are trained, fail just outside their training range.
+2. Thinking time adapts to the information that must flow: carry chains, reference
+   depth.
+3. In discrete mode, settling is exactly certifiable and exactly event-driven: about 4
+   rule applications per cell for addition, whatever the number of steps.
+4. Multi-hop reasoning through content-addressed links extends from 15 to over 1,000 hops.
+
+Not established:
+* that any of this survives the move to natural language (§9, Stage 2);
+* that discreteness helps *accuracy*: it does not here, its benefits are certification
+  and exact sparsity;
+* that certificates mean correctness: they mean termination;
+* compact, human-readable rules: the rules are finite and checkable, not yet small.
 
 ---
 
@@ -461,12 +631,14 @@ stage:
   structure. Whether masked settling matches autoregressive pretraining on open text is
   the central open question (Stage 2).
 * **Topology is a prior.** We chose digit alignment, the grid, and content-addressed links.
-  For text, links must be learned. Experiment 3 shows content-addressed links *can* be
+  For text, links must be learned. Section 8.3 shows content-addressed links *can* be
   learned in a simple setting, which is necessary but not sufficient.
-* **Discrete optimization is finicky.** Straight-through estimators work here. In the
-  sweep, one configuration (8-bit state, write cost on from step 0) failed to learn, while
-  the chosen configuration learned reliably. At scale, mixing discrete "committed" channels
-  with continuous "working" channels may be needed.
+* **Discrete optimization is finicky.** From scratch, discrete training learned addition
+  but stalled on programs and mazes. At learning rate 2e-3 it diverged in one of two runs,
+  and a strong write cost caused late collapses. The continuous-to-discrete curriculum
+  (§6.3) made all three tasks train, but it is one more schedule to tune. At scale,
+  permanently mixing discrete "committed" channels with continuous "working" channels may
+  be the more robust design.
 * **Dense global coupling erodes the savings.** If every cell must read every other at every
   step, as in dense attention or global registers, ripple scheduling saves little. Sparse,
   content-addressed links are therefore essential, not optional.
@@ -478,7 +650,7 @@ stage:
   *compact*: 21 state codes, used redundantly (§8). State-minimization or
   minimum-description-length regularizers are a natural next step.
 * **Certificates certify termination, not truth.** A certificate shows the computation
-  stopped. Whether the answer is right is the verifier's job (§4.8).
+  stopped. Whether the answer is right is the verifier's job (§4.10).
 
 ---
 

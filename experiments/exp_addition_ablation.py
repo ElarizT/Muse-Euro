@@ -16,8 +16,8 @@ from tessera.tasks import addition_adversarial, addition_batch
 
 RECIPES = {
     "write-cost (gate + cost 0.05)": ("_v1", True),
-    "gate, no write cost": ("_v4", True),
-    "final (no gate, curriculum)": ("_v5", False),
+    "gate, no write cost (selected)": ("", True),
+    "no gate, curriculum + deep supervision": ("_v5", False),
 }
 
 

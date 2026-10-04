@@ -21,7 +21,50 @@ nothing changes**:
 structurally inefficient, the architecture, training, the cost model, the generalization
 argument, all results, the roadmap to a general model, and limitations.
 
-<!-- HEADLINE -->
+## Headline results (CPU prototype, minutes of training per model)
+
+**Addition: trained only on numbers with ≤ 10 digits**
+
+| digits per number | Tessera (52K params) | transformer encoder (807K) | autoregressive transformer, LLM recipe (796K) |
+|---|---|---|---|
+| 10 (training range) | 100% | 100% | 100% |
+| 20 | 100% | 9.7% | 0% |
+| 100 | ⟨R_A100⟩ | 0% | 0% |
+| 1,000 | ⟨R_A1000⟩ | 0% | — |
+| 10,000 | ⟨R_A10000⟩ | — | — |
+| worst case `999…9 + 1` | **100% at 10,000 digits** | 0% at 100 digits | 0% even at 10 digits |
+
+Every Tessera answer above comes with an exact **termination certificate**. Ripple
+scheduling recomputes each digit's cell only ~4 times, so a 10,000-digit sum costs
+~⟨R_F10000⟩ FLOPs. The worst case `999…9 + 1` makes Tessera think for 10,004 steps; random
+numbers of the same length settle in tens of steps.
+
+**Programs whose statements reference each other by name: trained on ≤ 16 statements (≤ 15-hop chains)**
+
+| | 16 statements | 256 | 1,024 | 4,096 |
+|---|---|---|---|---|
+| Tessera, exact name lookup: mixed programs | 100% | 100% | 97% | 95% |
+| Tessera, exact name lookup: one +/− chain (hops = statements − 1) | 100% | 98.5% | **91%** | 75% |
+| Tessera, learned name matching: mixed programs | 100% | 77.5% | 1.5% | — |
+| set transformer (1.2M): mixed programs | 73% | 0% | 0% | — |
+
+Trained on chains of at most 15 hops, Tessera follows chains of 1,023 hops. The limit at
+large sizes is *name matching*, not reasoning: with exact names, the same rule stays at
+91–100% up to 1,024 statements.
+
+**Mazes: mark the start→goal path, trained on ≤ 13×13 grids**
+
+⟨R_MAZE⟩
+
+**What the experiments do *not* show** (details in [§8.5](docs/TESSERA.md#85-what-the-experiments-establish-and-what-they-do-not)):
+
+- **Not yet a language model.** Tessera is not yet a replacement for LLMs on open-ended
+  text.
+- **Discreteness doesn't buy accuracy.** A continuous-state twin of the same network
+  extrapolates just as well. Discreteness buys *certified halting* and *exact*
+  event-driven compute.
+- **Certificates prove termination, not correctness.** Rare errors, about one missed
+  carry per 10⁵–10⁶ digits, are certified too.
 
 ## Repository
 
