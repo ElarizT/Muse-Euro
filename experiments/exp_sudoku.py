@@ -193,24 +193,28 @@ def eval_tf(model, x, y, batch=200):
 
 @torch.no_grad()
 def search(predict, x, max_nodes=64, top_k=3):
-    """Reconsideration: depth-first search over the model's own uncertainty.
+    """Reconsideration: best-first search over the model's own uncertainty.
 
     predict(xb) -> (pred digits 0..8, probs (B,81,9)) for a batch of (partially clamped)
-    puzzles. A node is a puzzle with some cells clamped to guessed digits. Settle it; if the
-    answer satisfies every constraint, done. Otherwise branch on the blank cell whose
-    readout is least confident, trying its top-k digits (most likely first). All open puzzles
-    advance one node per round, batched together. Returns (solved, nodes used).
+    puzzles. A node is a puzzle with some cells clamped to guessed digits. Its priority is the
+    model's log-probability of the guesses made so far. Settle the best open node; if its
+    answer satisfies every row/column/box constraint (the verifier), done. Otherwise branch on
+    the least confident blank cell, trying its top-k digits. All unsolved puzzles advance one
+    node per round, batched together. Returns (solved, answer, nodes used).
     """
+    import heapq
     B = x.shape[0]
-    stacks = [[x[b].clone()] for b in range(B)]
+    heaps = [[(0.0, 0, x[b].clone())] for b in range(B)]
+    tick = 1
     done = torch.zeros(B, dtype=torch.bool)
     answer = torch.zeros(B, 81, dtype=torch.long)
     nodes = torch.zeros(B, dtype=torch.long)
     while True:
-        live = [b for b in range(B) if not done[b] and stacks[b] and nodes[b] < max_nodes]
+        live = [b for b in range(B) if not done[b] and heaps[b] and nodes[b] < max_nodes]
         if not live:
             break
-        xb = torch.stack([stacks[b].pop() for b in live])
+        popped = [heapq.heappop(heaps[b]) for b in live]
+        xb = torch.stack([p[2] for p in popped])
         pred, probs = predict(xb)
         pred = _finish(pred, xb)
         ok = is_valid(pred, xb)
@@ -224,11 +228,12 @@ def search(predict, x, max_nodes=64, top_k=3):
             cell = int(conf.argmin())
             if conf[cell] > 1.5:
                 continue                                        # nothing left to branch on
-            cands = probs[j, cell].topk(top_k).indices.tolist()
-            for d in reversed(cands):                           # most likely is popped first
+            top = probs[j, cell].topk(top_k)
+            for pr, d in zip(top.values.tolist(), top.indices.tolist()):
                 child = xb[j].clone()
                 child[cell] = d + 1
-                stacks[b].append(child)
+                heapq.heappush(heaps[b], (popped[j][0] - math.log(max(pr, 1e-9)), tick, child))
+                tick += 1
     return done, answer, nodes
 
 
