@@ -28,7 +28,7 @@ class Block(nn.Module):
         self.proj = nn.Linear(d, d)
         self.mlp = nn.Sequential(nn.Linear(d, ff), nn.GELU(), nn.Linear(ff, d))
 
-    def forward(self, x, rope=None, causal=False, cache=None):
+    def forward(self, x, rope=None, causal=False, cache=None, attn_mask=None):
         B, N, d = x.shape
         q, k, v = self.qkv(self.ln1(x)).view(B, N, 3, self.h, d // self.h).permute(2, 0, 3, 1, 4)
         if rope is not None:
@@ -39,7 +39,7 @@ class Block(nn.Module):
                 v = torch.cat([cache["v"], v], 2)
             cache["k"], cache["v"] = k, v
             causal = causal and N > 1
-        a = F.scaled_dot_product_attention(q, k, v, is_causal=causal)
+        a = F.scaled_dot_product_attention(q, k, v, is_causal=causal, attn_mask=attn_mask)
         x = x + self.proj(a.transpose(1, 2).reshape(B, N, d))
         return x + self.mlp(self.ln2(x))
 

@@ -118,7 +118,8 @@ def clrs_figure():
 # Sudoku
 # --------------------------------------------------------------------------------------
 
-SUDOKU_MODELS = [("tessera-m", "Tessera, monotone"), ("tessera", "Tessera, free"), ("tf", "Transformer")]
+SUDOKU_MODELS = [("tessera-m", "Tessera, monotone"), ("tessera", "Tessera, free"),
+                 ("tf-graph", "Graph transformer"), ("tf", "Transformer")]
 
 
 def sudoku_results(regime):
@@ -160,7 +161,7 @@ def sudoku_figure():
     res = sudoku_results("mix")
     if len(res) < 2:
         return
-    colors = {"Tessera, monotone": S1, "Tessera, free": S3, "Transformer": S2}
+    colors = {"Tessera, monotone": S1, "Tessera, free": S3, "Graph transformer": S4, "Transformer": S2}
     fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.9))
     names = [n for _, n in SUDOKU_SETS]
     xs = range(len(SUDOKU_SETS))

@@ -10,6 +10,9 @@ Models
               groups; each cell reads the sum over the other members of its groups)
   tf          transformer encoder with learned positions (the HRM / TRM backbone family,
               without recursion), same data, augmentation and step budget
+  tf-graph    the same transformer given Tessera's structural knowledge: row / column / box
+              position embeddings and attention restricted to the cell's row, column and box
+              (a fixed-depth graph transformer on the Sudoku constraint graph)
 
 Usage: python -m experiments.exp_sudoku --model tessera|tf [--steps N] [--threads T]
 """
@@ -42,20 +45,37 @@ def make_tessera(monotone=False):
 
 
 class SudokuTF(nn.Module):
-    """Encoder transformer over the 81 cells with learned position embeddings."""
+    """Encoder transformer over the 81 cells.
 
-    def __init__(self, d=192, L=6, h=6, ff=576):
+    structured=True gives it the same structural knowledge Tessera's topology encodes: each
+    cell's position embedding is the sum of a row, a column and a box embedding (cells that
+    share a unit share a component). structured=False: 81 free learned positions.
+    peer_mask=True additionally restricts attention to the cell's row, column and box - the
+    Sudoku constraint graph Tessera settles on, but with a fixed stack of L layers."""
+
+    def __init__(self, d=192, L=6, h=6, ff=576, structured=False, peer_mask=False):
         super().__init__()
+        self.structured = structured
+        c = torch.arange(81)
+        same = ((c[:, None] // 9 == c[None] // 9) | (c[:, None] % 9 == c[None] % 9) |
+                ((c[:, None] // 27 == c[None] // 27) & ((c[:, None] % 9) // 3 == (c[None] % 9) // 3)))
+        self.register_buffer("mask", same if peer_mask else None)
         self.embed = nn.Embedding(10, d)
-        self.pos = nn.Parameter(0.02 * torch.randn(81, d))
+        if structured:
+            c = torch.arange(81)
+            self.register_buffer("unit", torch.stack([c // 9, 9 + c % 9, 18 + (c // 27) * 3 + (c % 9) // 3], -1))
+            self.unit_emb = nn.Parameter(0.02 * torch.randn(27, d))
+        else:
+            self.pos = nn.Parameter(0.02 * torch.randn(81, d))
         self.blocks = nn.ModuleList([Block(d, h, ff) for _ in range(L)])
         self.ln = nn.LayerNorm(d)
         self.head = nn.Linear(d, 9)
 
     def forward(self, x):
-        z = self.embed(x) + self.pos
+        pos = self.unit_emb[self.unit].sum(1) if self.structured else self.pos
+        z = self.embed(x) + pos
         for blk in self.blocks:
-            z = blk(z)
+            z = blk(z, attn_mask=self.mask)
         return self.head(self.ln(z))
 
     def n_params(self):
@@ -131,12 +151,12 @@ def train_tessera(steps, log, B=32, lr=1e-3, seed=0, monotone=False, resume=None
     return model
 
 
-def train_tf(steps, log, B=32, lr=3e-4, seed=0, regime="hard", resume=None):
+def train_tf(steps, log, B=32, lr=3e-4, seed=0, regime="hard", resume=None, graph=False):
     seed_all(seed)
     gen = torch.Generator().manual_seed(seed)
     x, y, _ = load(SPLITS[regime][0])
     xv, yv, _ = load(SPLITS[regime][1])
-    model = SudokuTF()
+    model = SudokuTF(structured=graph, peer_mask=graph)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
     it_data = batches(x, y, B, gen)
     best = (-1.0, None, -1)
@@ -315,7 +335,7 @@ def eval_search(predict, x, y, max_nodes, batch=100):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default="tessera", choices=["tessera", "tessera-m", "tf"])
+    ap.add_argument("--model", default="tessera", choices=["tessera", "tessera-m", "tf", "tf-graph"])
     ap.add_argument("--steps", type=int, default=4000)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--eval_only", action="store_true")
@@ -326,26 +346,27 @@ def main():
                     help="training puzzles: 'hard' (forum hardest) or 'mix' (Sudoku-Extreme-like mix)")
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
-    name = args.model + ("" if args.regime == "hard" else f"_{args.regime}")
-    log = Logger(f"sudoku_{name}")
-    ck = f"{CKPT}/sudoku_{name}.pt"
+    tag = args.model + ("" if args.regime == "hard" else f"_{args.regime}")
+    log = Logger(f"sudoku_{tag}")
+    ck = f"{CKPT}/sudoku_{tag}.pt"
     if args.model.startswith("tessera"):
         model = make_tessera(monotone=args.model == "tessera-m")
         if args.eval_only:
             model.load_state_dict(torch.load(ck))
         else:
-            resume = f"{CKPT}/resume_sudoku_{name}.pt"
+            resume = f"{CKPT}/resume_sudoku_{tag}.pt"
             model = train_tessera(args.steps, log, monotone=args.model == "tessera-m", resume=resume,
                                   regime=args.regime)
             torch.save(model.state_dict(), ck)
             os.remove(resume)
     else:
-        model = SudokuTF()
+        graph = args.model == "tf-graph"
+        model = SudokuTF(structured=graph, peer_mask=graph)
         if args.eval_only:
             model.load_state_dict(torch.load(ck))
         else:
-            resume = f"{CKPT}/resume_sudoku_{name}.pt"
-            model = train_tf(args.steps, log, regime=args.regime, resume=resume)
+            resume = f"{CKPT}/resume_sudoku_{tag}.pt"
+            model = train_tf(args.steps, log, regime=args.regime, resume=resume, graph=graph)
             torch.save(model.state_dict(), ck)
             os.remove(resume)
     model.eval()
@@ -353,11 +374,11 @@ def main():
     for name in TEST_SETS:
         x, y, g = load(name)
         x, y = x[:args.test_n], y[:args.test_n]
-        r = eval_tessera(model, x, y, reactive=True) if args.model != "tf" else eval_tf(model, x, y)
+        r = eval_tessera(model, x, y, reactive=True) if args.model.startswith("tessera") else eval_tf(model, x, y)
         r["n"] = int(x.shape[0])
         res["test"][name] = r
         log(name, {k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
-    predict = tessera_predictor(model) if args.model != "tf" else tf_predictor(model)
+    predict = tessera_predictor(model) if args.model.startswith("tessera") else tf_predictor(model)
     for name in (TEST_SETS if args.search_n > 0 else []):
         x, y, g = load(name)
         x, y, g = x[:args.search_n], y[:args.search_n], g[:args.search_n]
@@ -367,7 +388,7 @@ def main():
         res["search"][name] = r
         log("search", name, {k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
     res["regime"] = args.regime
-    save_json(f"sudoku_{name}.json", res)
+    save_json(f"sudoku_{tag}.json", res)
 
 
 if __name__ == "__main__":
