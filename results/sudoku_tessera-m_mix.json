@@ -1,0 +1,74 @@
+{
+  "params": 211977,
+  "test": {
+    "test_kaggle": {
+      "solved": 0.0010000000474974513,
+      "certified": 1.0,
+      "blank_acc": 0.7930435538291931,
+      "solved_given_certified": 0.0010000000474974513,
+      "steps_mean": 8.91100025177002,
+      "updates_per_cell": 7.919185161590576,
+      "n": 1000
+    },
+    "test_clue17": {
+      "solved": 0.0,
+      "certified": 1.0,
+      "blank_acc": 0.22809374332427979,
+      "solved_given_certified": 0.0,
+      "steps_mean": 9.71399974822998,
+      "updates_per_cell": 8.94433307647705,
+      "n": 1000
+    },
+    "test_magictour1465": {
+      "solved": 0.0,
+      "certified": 1.0,
+      "blank_acc": 0.30216437578201294,
+      "solved_given_certified": 0.0,
+      "steps_mean": 11.267999649047852,
+      "updates_per_cell": 10.148469924926758,
+      "n": 1000
+    },
+    "test_forum_hardest": {
+      "solved": 0.0,
+      "certified": 1.0,
+      "blank_acc": 0.29484301805496216,
+      "solved_given_certified": 0.0,
+      "steps_mean": 11.802000045776367,
+      "updates_per_cell": 10.5283842086792,
+      "n": 1000
+    },
+    "test_forum_11plus": {
+      "solved": 0.0,
+      "certified": 1.0,
+      "blank_acc": 0.28121593594551086,
+      "solved_given_certified": 0.0,
+      "steps_mean": 11.336000442504883,
+      "updates_per_cell": 10.241778373718262,
+      "n": 1000
+    }
+  },
+  "search": {
+    "test_kaggle": {
+      "solved": 0.5699999928474426,
+      "nodes_mean": 44.209999084472656,
+      "nodes_mean_solved": 29.842105865478516,
+      "n": 100,
+      "classical_dfs_guesses_mean": 0.0
+    },
+    "test_clue17": {
+      "solved": 0.0,
+      "nodes_mean": 64.0,
+      "nodes_mean_solved": null,
+      "n": 100,
+      "classical_dfs_guesses_mean": 6.150000095367432
+    },
+    "test_magictour1465": {
+      "solved": 0.0,
+      "nodes_mean": 64.0,
+      "nodes_mean_solved": null,
+      "n": 100,
+      "classical_dfs_guesses_mean": 57.9900016784668
+    }
+  },
+  "regime": "mix"
+}
