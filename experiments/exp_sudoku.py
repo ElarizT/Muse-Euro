@@ -344,6 +344,7 @@ def main():
     ap.add_argument("--test_n", type=int, default=1000, help="puzzles per test set (search uses fewer)")
     ap.add_argument("--search_n", type=int, default=200)
     ap.add_argument("--max_nodes", type=int, default=64)
+    ap.add_argument("--search_sets", default=",".join(TEST_SETS), help="comma-separated test sets to search on")
     ap.add_argument("--regime", default="hard", choices=list(SPLITS),
                     help="training puzzles: 'hard' (forum hardest) or 'mix' (Sudoku-Extreme-like mix)")
     args = ap.parse_args()
@@ -384,7 +385,7 @@ def main():
         res["test"][name] = r
         log(name, {k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
     predict = tessera_predictor(model) if args.model.startswith("tessera") else tf_predictor(model)
-    for name in (TEST_SETS if args.search_n > 0 else []):
+    for name in ([t for t in TEST_SETS if t in args.search_sets.split(",")] if args.search_n > 0 else []):
         x, y, g = load(name)
         x, y, g = x[:args.search_n], y[:args.search_n], g[:args.search_n]
         r = eval_search(predict, x, y, max_nodes=args.max_nodes)
