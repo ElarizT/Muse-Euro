@@ -72,3 +72,12 @@ With reconsideration (best-first search over the model's beliefs; verifier = the
 | Tessera-C (links) | 1.11M | 8.4 | 1637 | 1.626 | **1.579** |
 | Tessera-D (links, discrete) | 1.11M | 8.4 | 1501 | 1.682 | **1.632** |
 | Tessera-C, no links | 0.87M | 5.7 | 2662 | 1.572 | **1.523** |
+
+## enwik8, 30-minute design comparison (one CPU core each)
+
+| Model | params | MFLOP / byte | training steps | test BPC (1M bytes) | adaptive settling: fewest rule applications within 0.01 BPC of full depth (200k bytes) |
+|---|---|---|---|---|---|
+| Transformer (4 layers) | 3.29M | 7.5 | 594 | **2.527** |  |
+| Tessera-LM v1 (round-1 design) | 1.24M | 8.6 | 690 | **3.891** |  |
+| Tessera-LM v2, deep supervision (T=6) | 1.12M | 13.5 | 394 | **2.752** | 2.650 BPC at 5.13 rule applications (eps 0.003) |
+| Tessera-LM v2, final-only (T=6) | 1.12M | 13.5 | 406 | **2.702** | 2.608 BPC at 5.38 rule applications (eps 0.01) |
