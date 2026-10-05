@@ -53,3 +53,12 @@ With reconsideration (best-first search over the model's beliefs; verifier = the
 | Kaggle (easy) | 100.0% (1.0) | 100.0% (1.3) | 57.0% (29.8) | 100.0% (1.3) | 0.0% (—) |
 | 17-clue | 80.0% (3.7) | 0.0% (—) | 0.0% (—) | 0.0% (—) | 0.0% (—) |
 | Magictour top-1465 | 30.0% (14.5) | 0.0% (—) | 0.0% (—) | 0.0% (—) | 0.0% (—) |
+
+## Penn Treebank, character level, equal wall-clock budget
+
+| Model | params | MFLOP / char | training steps in budget | valid BPC | **test BPC** |
+|---|---|---|---|---|---|
+| Transformer (GPT, RoPE) | 3.19M | 7.4 | 1563 | 1.638 | **1.595** |
+| Tessera-C (links) | 1.11M | 8.4 | 1637 | 1.626 | **1.579** |
+| Tessera-D (links, discrete) | 1.11M | 8.4 | 1501 | 1.682 | **1.632** |
+| Tessera-C, no links | 0.87M | 5.7 | 2662 | 1.572 | **1.523** |

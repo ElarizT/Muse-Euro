@@ -691,7 +691,8 @@ Established, at small scale:
    ≤ 13×13, while a 10× larger fixed-depth CNN fails beyond 17×17.
 
 Not established:
-* that any of this survives the move to natural language (§10, Stage 2; first test in §9.3);
+* that any of this survives the move to natural language at scale (§10, Stage 2): the
+  first small test is encouraging but tiny (§9.3);
 * that accuracy and certified halting come together on public benchmarks: on CLRS-30,
   free-state Tessera matches an oracle-step MPNN on average but rarely certifies, while
   monotone Tessera always certifies but trails by 8 points (§9.1);
@@ -931,7 +932,33 @@ parameters:
 * **Tessera-D:** the same, with discrete states (continuous-to-discrete curriculum).
 * **Tessera-C without links:** the local window only, as an ablation.
 
-PENDING_LM
+**Results**: 60 minutes of training each, one CPU core each, side by side. Test bits per
+character are measured on the full test split.
+
+| Model | parameters | MFLOP / character | training steps in the budget | test BPC |
+|---|---|---|---|---|
+| Transformer (GPT-style, 4 layers) | 3.19M | 7.4 | 1,563 | 1.595 |
+| **Tessera-C** (window + one content-addressed link, T = 4) | 1.11M | 8.4 | 1,637 | **1.579** |
+| Tessera-D (the same, discrete state) | 1.11M | 8.4 | 1,501 | 1.632 |
+| Tessera-C without links (local window only) | 0.87M | 5.7 | 2,662 | **1.523** |
+
+![PTB character-level training curves](../results/figures/bench_lm.png)
+
+**What this shows, and what it does not.**
+
+1. **At equal compute and time, a settling model is a competitive small language model.**
+   Tessera-C, one shared rule applied four times, slightly beats the transformer (1.579 vs
+   1.595 test BPC) with a third of its parameters. The two curves track each other for the
+   whole hour.
+2. **But the budget is tiny, and that dominates.** Each model sees ~13M characters, about
+   2.5 passes over PTB. The best model is the *cheapest*, local-only one: its extra
+   updates matter more than long-range context does at this stage. Published PTB-character
+   models reach ~1.2 BPC and below with far more training. At these 1.5–1.6 BPC levels,
+   all four models are still learning local statistics. **Nothing here says how settling
+   compares with a transformer at scale.** That remains the central open question (§10,
+   Stage 2).
+3. **Discreteness costs about 0.05 BPC here** (1.632 vs 1.579), consistent with the other
+   benchmarks.
 
 ### 9.4 What the benchmarks say
 
@@ -951,7 +978,10 @@ PENDING_LM
 * **Discreteness still costs accuracy on Sudoku.** There the continuous twin was far
   stronger than either discrete variant. Discreteness buys certification and exact
   sparsity; at our scale, on that task, it is paid for in accuracy.
-PENDING_LM_SUMMARY
+* **A small settling language model holds its own at small scale.** On character-level
+  PTB, at equal FLOPs per character and equal wall-clock, Tessera-C edges a transformer
+  with three times its parameters (1.579 vs 1.595 BPC). At this budget a local-only
+  variant beats both. Whether settling keeps up at scale is untested.
 
 
 ---

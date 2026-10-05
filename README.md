@@ -125,7 +125,21 @@ one network:
 
 ![CLRS-30](results/figures/bench_clrs.png)
 
-PENDING_LM_README
+**Penn Treebank, character level**: four models trained side by side, one CPU core and 60
+minutes each, at matched FLOPs per character:
+
+| | params | test BPC (lower is better) |
+|---|---|---|
+| Transformer (GPT-style) | 3.19M | 1.595 |
+| **Tessera-C**: one rule applied 4×, local window + one attention link | **1.11M** | **1.579** |
+| Tessera-D (discrete) | 1.11M | 1.632 |
+| Tessera-C, local window only | 0.87M | 1.523 |
+
+At equal compute, the settling model edges the transformer with a third of the parameters.
+But the cheapest, purely local model wins: at this budget (~2.5 passes over PTB) short-range
+statistics dominate. **This says nothing yet about language modelling at scale.**
+
+![PTB](results/figures/bench_lm.png)
 
 **What the experiments do *not* show** (details in [§8.5](docs/TESSERA.md#85-what-the-experiments-establish-and-what-they-do-not)):
 
@@ -204,10 +218,13 @@ were compared on their per-cell error rate over 20,000 *in-distribution* problem
 ## Status, honestly
 
 This is a **new architecture with a working core**, validated on algorithmic reasoning
-tasks where LLMs are known to be weak, and now on three public benchmarks. There it beats
-a fixed-depth model with the same structure on Sudoku, and matches a step-count-oracle
-baseline on CLRS-30 graph algorithms (or certifies every answer, but not yet both). It is
-**not yet a language model**. Whether
+tasks where LLMs are known to be weak, and now on three public benchmarks. There:
+* it beats a fixed-depth model with the same structure on Sudoku;
+* it matches a step-count-oracle baseline on CLRS-30 graph algorithms, or certifies every
+  answer, but not yet both;
+* at small scale it keeps pace with a transformer on character-level language modelling.
+
+It is **not yet a language model**. Whether
 "masked settling" can match autoregressive pretraining on open text is the central open
 question. [`docs/TESSERA.md` §10–11](docs/TESSERA.md#10-from-proof-of-concept-to-a-general-model)
 lays out the staged plan, the predictions that would falsify the approach, and the known
