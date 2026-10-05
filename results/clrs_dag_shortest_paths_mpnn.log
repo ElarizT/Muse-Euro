@@ -1,0 +1,5 @@
+dag_shortest_paths / mpnn: 131705 params  [2s]
+it 0 loss 2.7915 alpha 1.00 | val score 0.1143  [3s]  [5s]
+it 250 loss 0.1369 alpha 1.00 | val score 0.9307  [105s]  [107s]
+it 500 loss 0.1146 alpha 1.00 | val score 0.9639  [229s]  [231s]
+it 750 loss 0.0816 alpha 1.00 | val score 0.9749  [334s]  [335s]

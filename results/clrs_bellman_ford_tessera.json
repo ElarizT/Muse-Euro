@@ -1,0 +1,34 @@
+{
+  "alg": "bellman_ford",
+  "model": "tessera",
+  "params": 131705,
+  "train_steps": 3000,
+  "trained_on": "bellman_ford",
+  "val": {
+    "pi": 0.93359375,
+    "score": 0.93359375,
+    "certified": 1.0,
+    "steps_mean": 20.3125,
+    "steps_max": 40,
+    "ripple_updates_per_node": 17.5517578125,
+    "eval_seconds": 2.3306586742401123
+  },
+  "test": {
+    "pi": 0.7431640625,
+    "score": 0.7431640625,
+    "certified": 1.0,
+    "steps_mean": 28.09375,
+    "steps_max": 38,
+    "ripple_updates_per_node": 26.3388671875,
+    "eval_seconds": 2.5501983165740967
+  },
+  "test128": {
+    "pi": 0.631591796875,
+    "score": 0.631591796875,
+    "certified": 1.0,
+    "steps_mean": 28.0,
+    "steps_max": 33,
+    "ripple_updates_per_node": 26.558349609375,
+    "eval_seconds": 22.21400499343872
+  }
+}
