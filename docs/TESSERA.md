@@ -758,10 +758,15 @@ build environment, so we rebuilt the setting from the community collections it w
 from, published in the [tdoku](https://github.com/t-dillon/tdoku) benchmark data
 (`experiments/sudoku_data.py`):
 
-* **Train:** 1,000 puzzles from the enjoysudoku forum's "hardest" list, the HRM/TRM
-  "1K examples" regime, with validity-preserving augmentation (digit relabelling,
-  transposition, band and stack permutations).
-* **Validation:** 1,000 further puzzles from the same list, used only for checkpoint
+* **Train:** 1,000 puzzles (the HRM/TRM "1K examples" regime), with validity-preserving
+  augmentation (digit relabelling, transposition, band and stack permutations). There are
+  two regimes:
+  * **mix:** 40% Kaggle, 45% 17-clue, 15% forum-hardest puzzles, mean 25 DFS guesses. This
+    matches Sudoku-Extreme's own 1K training set, which mixes easy and hard puzzles
+    (mean about 22 backtracks).
+  * **hard:** 1,000 puzzles from the enjoysudoku forum's "hardest" list only, mean 149
+    guesses. This is our first, harsher regime.
+* **Validation:** 1,000 further puzzles of the same regime, used only for checkpoint
   selection.
 * **Test:** five disjoint sets, from easy to extreme. A classical solver
   (`tools/sudoku_solver.c`: naked and hidden singles, then depth-first search) labels each
