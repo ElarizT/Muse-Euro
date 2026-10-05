@@ -135,7 +135,11 @@ PENDING_LM_README
   extrapolates just as well. Discreteness buys *certified halting* and *exact*
   event-driven compute.
 - **Certificates prove termination, not correctness.** Rare errors, about one missed
-  carry per 10⁵–10⁶ digits, are certified too.
+  carry per 10⁵–10⁶ digits, are certified too. On the hardest Sudoku puzzles, two thirds of
+  the continuous model's settles end at a fixed point with a wrong answer.
+- **Accuracy and guaranteed halting don't yet come together** on public benchmarks. Free
+  bits match the oracle-step baseline on CLRS-30 but rarely certify. Monotone bits always
+  certify but cost about 8 points.
 
 ## Repository
 

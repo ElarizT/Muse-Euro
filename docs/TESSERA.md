@@ -1089,6 +1089,9 @@ antecedents above.
    per-cell error rate.
 5. An honest **ablation of discreteness itself**. It buys certification and exact sparsity,
    not accuracy.
+6. **Monotone (set-only) states**, which turn halting from something detected into a
+   theorem. On CLRS-30, every official test graph settles to a certified fixed point in
+   10–28 steps, with no step count supplied (§5.2, §9.1).
 
 The system-level design (§4.5–4.10) places this core inside a general model; that part is
 proposed, not demonstrated.
