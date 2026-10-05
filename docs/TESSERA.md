@@ -692,6 +692,8 @@ Established, at small scale:
 
 Not established:
 * that any of this survives the move to natural language (§10, Stage 2; first test in §9.3);
+* that the accuracy carries over to public benchmarks against tuned baselines: on CLRS-30,
+  an MPNN told the true step count is more accurate on most graph algorithms (§9.1);
 * that discreteness helps *accuracy*: it does not here, its benefits are certification
   and exact sparsity;
 * that certificates mean correctness: they mean termination;
@@ -925,7 +927,27 @@ parameters:
 
 PENDING_LM
 
-PENDING_RESULTS
+### 9.4 What the benchmarks say
+
+* **Settling is the right inductive bias when the computation is long.** On Sudoku, with
+  the constraint graph given to both, a model that iterates one rule until nothing
+  changes solves puzzles a fixed 6-layer stack cannot reach. That is 47.7% vs 0% of
+  17-clue puzzles, and 80% vs 0% with reconsideration, with a tenth of the parameters.
+* **Certified halting works on a public benchmark, but it needed a new idea.** Free
+  discrete states detect halting perfectly on our generated tasks. On CLRS-30's larger
+  graphs they oscillate. Monotone states make halting a theorem rather than a hope: 100%
+  certified on every official test graph, in 10–28 steps, with no step count supplied.
+* **Accuracy is not yet competitive with tuned fixed-depth baselines on CLRS.** An MPNN
+  told the true step count is more accurate on 8 of the 10 distinct graph tasks. The gap
+  is smallest where settling matches the algorithm (BFS, DAG shortest paths, Kruskal)
+  and largest where the algorithm is sequential (topological sort, DFS family). It must
+  shrink before the halting advantage matters in practice.
+* **Discreteness still costs accuracy.** On Sudoku the continuous twin was far stronger
+  than either discrete variant. On CLRS the free discrete variant beat the monotone one
+  on accuracy, but rarely certified. Discreteness buys certification and exact sparsity;
+  at our scale, it is paid for in accuracy.
+PENDING_LM_SUMMARY
+
 
 ---
 
@@ -937,7 +959,7 @@ stage:
 
 | Stage | Build | Success looks like | Falsified if |
 |-------|-------|--------------------|--------------|
-| 0 (this repo) | Reasoning core on algorithmic tasks | Accuracy that holds 25–1,000× beyond training size; certified halting; compute ∝ information flow | — (achieved on three tasks; see §8) |
+| 0 (this repo) | Reasoning core on algorithmic tasks | Accuracy that holds 25–1,000× beyond training size; certified halting; compute ∝ information flow | Achieved on three generated tasks (§8). On public benchmarks (§9): certified halting holds, and settling beats fixed depth on Sudoku, but accuracy trails a step-count-oracle baseline on most CLRS-30 graph algorithms |
 | 1 | **Learned topologies.** Pointer links over raw token or byte sequences for multi-hop QA, program tracing, and long-dependency benchmarks | Accuracy flat in depth and length where transformers decay | Links cannot be learned without hand-specified structure |
 | 2 | **Tessera-Text-S:** 50–100M-parameter rule, byte patches, masked-settling pretraining, 1B-slot Library | Matches a transformer of equal training FLOPs on held-out likelihood or infill accuracy, at lower inference FLOPs | Masked settling trails by a widening margin as compute grows |
 | 3 | **Reasoning RL + reconsideration** | On math and code benchmarks, accuracy rises with test-time steps; certified answers are far more accurate than uncertified ones | Certificates stop predicting correctness on open-ended tasks |
