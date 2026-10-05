@@ -11,3 +11,5 @@ checkpoints/clrs_*.pt
 checkpoints/resume_*.pt
 checkpoints/lm_*.pt
 checkpoints/sudoku_tf*.pt
+results/*_stdout.txt
+results/clrs_queue.txt*
