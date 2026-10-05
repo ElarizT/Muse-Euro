@@ -120,8 +120,8 @@ one network:
   ([§5.2](docs/TESSERA.md#52-certified-halting)). It does so in ~10–28 steps, at a price of
   about 8 accuracy points.
 * **The fixed-depth model depends on being told the step count.** Bellman-Ford and Dijkstra
-  share identical test data. Told Bellman-Ford's 6 steps, the MPNN scores 96.1; at 3 steps
-  it scores 76.5, at 12 steps 84.3. Given Dijkstra's 65 steps, it scores 95.6.
+  share identical test data. Told Bellman-Ford's ~6 steps, the MPNN scores 96.1; at half
+  that, 76.5, and at double, 84.3. Trained and run with Dijkstra's 65 steps, it scores 95.6.
 
 ![CLRS-30](results/figures/bench_clrs.png)
 
