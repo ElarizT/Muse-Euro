@@ -1,0 +1,34 @@
+{
+  "alg": "mst_kruskal",
+  "model": "tessera-free",
+  "params": 131834,
+  "train_steps": 3000,
+  "trained_on": "mst_kruskal",
+  "val": {
+    "in_mst": 0.9926229508196722,
+    "score": 0.9926229508196722,
+    "certified": 1.0,
+    "steps_mean": 6.375,
+    "steps_max": 14,
+    "ripple_updates_per_node": 4.974853515625,
+    "eval_seconds": 0.6079630851745605
+  },
+  "test": {
+    "in_mst": 0.8979177247333672,
+    "score": 0.8979177247333672,
+    "certified": 0.28125,
+    "steps_mean": 58.9375,
+    "steps_max": 512,
+    "ripple_updates_per_node": 21.2197265625,
+    "eval_seconds": 20.430553436279297
+  },
+  "test128": {
+    "in_mst": 0.7369792878752619,
+    "score": 0.7369792878752619,
+    "certified": 0.0,
+    "steps_mean": 819.875,
+    "steps_max": 1024,
+    "ripple_updates_per_node": 439.5302734375,
+    "eval_seconds": 814.5050954818726
+  }
+}

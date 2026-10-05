@@ -1,0 +1,34 @@
+{
+  "alg": "mst_prim",
+  "model": "tessera-free",
+  "params": 131834,
+  "train_steps": 3000,
+  "trained_on": "mst_prim",
+  "val": {
+    "pi": 0.860595703125,
+    "score": 0.860595703125,
+    "certified": 0.2578125,
+    "steps_mean": 92.2421875,
+    "steps_max": 128,
+    "ripple_updates_per_node": 85.684814453125,
+    "eval_seconds": 9.551814794540405
+  },
+  "test": {
+    "pi": 0.712890625,
+    "score": 0.712890625,
+    "certified": 0.0,
+    "steps_mean": 512.0,
+    "steps_max": 512,
+    "ripple_updates_per_node": 511.8125,
+    "eval_seconds": 27.749815464019775
+  },
+  "test128": {
+    "pi": 0.6201171875,
+    "score": 0.6201171875,
+    "certified": 0.0,
+    "steps_mean": 1013.0625,
+    "steps_max": 1024,
+    "ripple_updates_per_node": 1013.046142578125,
+    "eval_seconds": 616.391580581665
+  }
+}

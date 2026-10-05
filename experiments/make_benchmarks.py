@@ -80,14 +80,15 @@ def clrs_table(split="test"):
                    f"{pct(r['free'])} | {pc(r['free_cert'])} | {pct(r['mpnn'])} | {pct(r['mpnn2'])} | "
                    f"{pct(r['mpnn_half'])} |" + p)
     keys = ("tessera", "cert", "free", "free_cert", "mpnn", "mpnn2", "mpnn_half")
-    have = [r for r in rows if all(r[k] is not None for k in keys)]
+    # Dijkstra's data are identical to Bellman-Ford's: average over the 10 distinct tasks
+    have = [r for r in rows if r["alg"] != "dijkstra" and all(r[k] is not None for k in keys)]
     if have:
         avg = {k: sum(r[k] for r in have) / len(have) for k in keys}
         p = ""
         if pub:
             pubs = [r["published"] for r in have]
             p = f" {sum(pubs) / len(pubs):.1f} |" if all(x is not None for x in pubs) else " |"
-        out.append(f"| *Average over {len(have)}* | **{pct(avg['tessera'])}** | {pc(avg['cert'])} | | "
+        out.append(f"| *Average, {len(have)} distinct tasks* | **{pct(avg['tessera'])}** | {pc(avg['cert'])} | | "
                    f"{pct(avg['free'])} | {pc(avg['free_cert'])} | {pct(avg['mpnn'])} | {pct(avg['mpnn2'])} | "
                    f"{pct(avg['mpnn_half'])} |" + p)
     return "\n".join(out)
@@ -224,7 +225,7 @@ def lm_table():
 
 def lm_figure():
     curves = [(name, color, lm_curve(m)) for m, name, color in LM_MODELS]
-    curves = [c for c in curves if c[2]]
+    curves = [c for c in curves if c[2] and len(c[2]) >= 2]
     if not curves:
         return
     fig, ax = plt.subplots(figsize=(7, 4.2))

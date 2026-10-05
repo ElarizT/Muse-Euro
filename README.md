@@ -100,22 +100,28 @@ of Sudoku-Extreme-like difficulty:
 ![Sudoku](results/figures/bench_sudoku.png)
 
 **CLRS-30** (DeepMind's algorithmic-reasoning benchmark): the 11 graph algorithms, no hints,
-trained on ≤ 16 nodes and scored on the official 64-node test split:
+trained on ≤ 16 nodes and scored on the official 64-node test split. All three models share
+one network:
 
-| | **Tessera, monotone state** | MPNN baseline (same network) |
-|---|---|---|
-| Told how many steps to run? | **No.** It stops at its own fixed point | Yes: the true algorithm's step count (3–355) |
-| Certified halting | **100% of test graphs, on every algorithm, at 64 and 128 nodes** | — |
-| Steps used | **10–28**, whatever the graph size | 3–355 at 64 nodes, up to 1,279 at 128 |
-| Accuracy | better on bridges (64 vs 51; 42 vs 16 at 128 nodes); tied on Kruskal (88.7 vs 89.5) | better on the other 8 distinct tasks, by 4–24 points |
-| Same model, wrong step count | answer is the fixed point: no knob to get wrong | BFS 99.7 → 76.9 at ½× steps; Bellman-Ford 96.1 → 76.5 |
+| Average over the 10 distinct graph tasks | 64 nodes | 128 nodes | halting certified | steps |
+|---|---|---|---|---|
+| **Tessera, free bits**: never told how long to run | **72.8** | **59.0** | 17% of answers | budget of 8n |
+| **Tessera, monotone bits**: never told how long to run | 65.1 | 51.6 | **100% of answers** | **10–28**, whatever the size |
+| MPNN, *told* the true algorithm's step count | 73.3 | 59.1 | — | 3–355 (up to 1,279) |
+| the same MPNN at half the true step count | 69.1 | 55.1 | — | |
 
-**Monotone (set-only) states** are a design change these benchmarks forced. With free
-discrete bits, large graphs kept oscillating, and only 0–16% of runs halted with a
-certificate. If every bit can be switched on but never off, a node can change at most 60
-times, so settling *must* reach an exact fixed point. In practice it does so in ~10 steps
-([§5.2](docs/TESSERA.md#52-certified-halting)). The price is accuracy where an algorithm must
-retract beliefs.
+* **Without the oracle step count, Tessera matches the model that has it, on average.**
+  It is 40 points better on bridges (91.8 vs 51.2), tied on Kruskal, and 15 points worse
+  on topological sort and Bellman-Ford.
+* **Monotone (set-only) states** are a design change these benchmarks forced. With free
+  bits, large graphs kept oscillating, and only 17% of answers came with a certificate.
+  If every bit can be switched on but never off, a node can change at most 60 times, so
+  settling *must* reach an exact fixed point
+  ([§5.2](docs/TESSERA.md#52-certified-halting)). It does so in ~10–28 steps, at a price of
+  about 8 accuracy points.
+* **The fixed-depth model depends on being told the step count.** Bellman-Ford and Dijkstra
+  share identical test data. Told Bellman-Ford's 6 steps, the MPNN scores 96.1; at 3 steps
+  it scores 76.5, at 12 steps 84.3. Given Dijkstra's 65 steps, it scores 95.6.
 
 ![CLRS-30](results/figures/bench_clrs.png)
 

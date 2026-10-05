@@ -692,8 +692,9 @@ Established, at small scale:
 
 Not established:
 * that any of this survives the move to natural language (§10, Stage 2; first test in §9.3);
-* that the accuracy carries over to public benchmarks against tuned baselines: on CLRS-30,
-  an MPNN told the true step count is more accurate on most graph algorithms (§9.1);
+* that accuracy and certified halting come together on public benchmarks: on CLRS-30,
+  free-state Tessera matches an oracle-step MPNN on average but rarely certifies, while
+  monotone Tessera always certifies but trails by 8 points (§9.1);
 * that discreteness helps *accuracy*: it does not here, its benefits are certification
   and exact sparsity;
 * that certificates mean correctness: they mean termination;
@@ -753,51 +754,56 @@ tells a fixed-depth model how long to think.
 **Results** on the official 64-node test split. The full table, with 128-node graphs and
 every step-count variant, is in [`results/BENCHMARKS.md`](../results/BENCHMARKS.md).
 
-| Algorithm | **Tessera**: score / steps it chose | MPNN, told the true step count | the same MPNN at ½× / 2× the steps | Triplet-GMPNN *with hints* (published) |
-|---|---|---|---|---|
-| BFS | **96.1** / 11 | 99.7 (3 steps) | 76.9 / 98.7 | 99.7 |
-| Bellman-Ford | **74.3** / 28 | 96.1 (6) | 76.5 / 84.3 | 97.4 |
-| Dijkstra (same data as Bellman-Ford) | **74.3** / 28 | 95.6 (65) | 95.6 / 95.6 | 96.1 |
-| DAG shortest paths | **88.7** / 11 | 97.5 (83) | 97.5 / 97.5 | 98.2 |
-| MST-Prim | **65.5** / 14 | 74.0 (65) | 74.0 / 74.1 | 86.4 |
-| MST-Kruskal | **88.7** / 16 | 89.5 (303) | 89.5 / 89.5 | 89.8 |
-| Topological sort | **53.0** / 19 | 76.6 (134) | 76.6 / 76.6 | 87.3 |
-| Articulation points | **56.8** / 12 | 69.6 (355) | 69.2 / 69.8 | 88.3 |
-| Bridges | **64.3** / 10 | 51.2 (355) | 52.5 / 53.1 | 94.0 |
-| DFS | **20.6** / 16 | 24.4 (192) | 24.2 / 24.4 | 47.8 |
-| SCC | **42.5** / 11 | 54.5 (324) | 54.5 / 54.5 | 43.4 |
+| Algorithm | **Tessera, monotone**: score / steps it chose | **Tessera, free bits**: score (certified) | MPNN, told the true step count | the same MPNN at ½× / 2× the steps | Triplet-GMPNN *with hints* (published) |
+|---|---|---|---|---|---|
+| BFS | 96.1 / 11 | 97.2 (50%) | **99.7** (3 steps) | 76.9 / 98.7 | 99.7 |
+| Bellman-Ford | 74.3 / 28 | 81.7 (6%) | **96.1** (6) | 76.5 / 84.3 | 97.4 |
+| Dijkstra (same data as Bellman-Ford) | 74.3 / 28 | 81.7 (6%) | **95.6** (65) | 95.6 / 95.6 | 96.1 |
+| DAG shortest paths | 88.7 / 11 | 95.8 (38%) | **97.5** (83) | 97.5 / 97.5 | 98.2 |
+| MST-Prim | 65.5 / 14 | 71.3 (0%) | **74.0** (65) | 74.0 / 74.1 | 86.4 |
+| MST-Kruskal | 88.7 / 16 | **89.8** (28%) | 89.5 (303) | 89.5 / 89.5 | 89.8 |
+| Topological sort | 53.0 / 19 | 61.4 (0%) | **76.6** (134) | 76.6 / 76.6 | 87.3 |
+| Articulation points | 56.8 / 12 | 65.1 (25%) | **69.6** (355) | 69.2 / 69.8 | 88.3 |
+| Bridges | 64.3 / 10 | **91.8** (0%) | 51.2 (355) | 52.5 / 53.1 | 94.0 |
+| DFS | 20.6 / 16 | 22.0 (0%) | **24.4** (192) | 24.2 / 24.4 | 47.8 |
+| SCC | 42.5 / 11 | 51.8 (19%) | **54.5** (324) | 54.5 / 54.5 | 43.4 |
+| *Average, 10 distinct tasks* | 65.1, **100% certified** | 72.8 (17%) | **73.3** | 69.1 / 72.3 | 83.2 |
+| *Average at 128 nodes* | 51.6, **100% certified** | 59.0 (7%) | **59.1** | 55.1 / 57.3 | — |
 
-Tessera certified its halting on **100% of test graphs for every algorithm**, at 64 and at
-128 nodes. Published numbers come from secondary sources (the paper sites are not reachable
-from our build environment), and three of them (DAG shortest paths, articulation points,
-bridges) disagreed across sources by up to ~3 points.
+Published numbers come from secondary sources (the paper sites are not reachable from our
+build environment), and three of them (DAG shortest paths, articulation points, bridges)
+disagreed across sources by up to ~3 points.
 
 ![CLRS-30 results](../results/figures/bench_clrs.png)
 
 **What this shows.**
 
-1. **It decides when it is done, and it is never told.** Tessera reached a certified exact
-   fixed point on every one of the 352 official test graphs, after 10–28 steps on average
-   (at most 38). The number barely moves from 64 to 128 nodes. The MPNN is handed the true
-   algorithm's trajectory length: 3 to 355 steps at 64 nodes, up to 1,279 at 128.
-2. **With the oracle, the fixed-depth model is more accurate.** At our budget of 3,000
-   training steps, the MPNN beats Tessera on 9 of the 10 distinct tasks, by 1 to 24 points
-   (Kruskal, 89.5 vs 88.7, is a tie within noise). Tessera wins on bridges: +13 points at
-   64 nodes and +26 at 128, where the MPNN collapses to 16%. Our no-hint MPNN comes within ~1.5 points of the published hint-trained
-   numbers on the shortest-path algorithms. Tessera comes within ~1 point on Kruskal and
-   SCC.
-3. **Without the oracle, fixed depth is fragile.** Bellman-Ford and Dijkstra have
+1. **Monotone Tessera decides when it is done, and it is never told.** It reached a
+   certified exact fixed point on every one of the 352 official test graphs, and on every
+   128-node graph, after 10–28 steps on average (at most 38). That number barely moves
+   from 64 to 128 nodes. The MPNN is handed the true algorithm's trajectory length: 3 to
+   355 steps at 64 nodes, up to 1,279 at 128.
+2. **Free-state Tessera matches the oracle-step baseline on average, without the oracle.**
+   It scores 72.8 vs 73.3 at 64 nodes and 59.0 vs 59.1 at 128. It wins on bridges by 40
+   points (91.8 vs 51.2; 72.7 vs 16.0 at 128 nodes) and ties on Kruskal. It is within 5
+   points on BFS, DAG shortest paths, Prim, articulation points, DFS and SCC, and 14–15
+   points behind on Bellman-Ford and topological sort. It is not told a step count, but
+   it certifies its halting on only 17% of graphs. On the rest, its answer is read after
+   a budget of 8n steps; it was trained to keep its answer stable over long horizons.
+3. **Guaranteed halting costs about eight points.** The monotone variant gives up 7.7
+   points of average accuracy (65.1 vs 72.8) for a 100% certificate rate and 10× fewer
+   steps. It is the right choice when halting must be guaranteed; free bits are the right
+   choice when accuracy matters more. A hybrid (§11) should get both.
+4. **Without the oracle, fixed depth is fragile.** Bellman-Ford and Dijkstra have
    *identical* test data. The same MPNN architecture scores 96.1 when told Bellman-Ford's
    6 steps, but 76.5 at half that and 84.3 at double. On BFS, half the steps gives 76.9
-   instead of 99.7. Tessera has no such knob: its answer is its fixed point, and waiting
-   longer cannot change it.
-4. **Where it breaks.** Tessera's settling time does not grow with the graph. That is
-   right for dense graphs, whose diameter is tiny, but wrong for large sparse ones. On
-   articulation points at 128 nodes it stops after about 14 steps and scores 9.5%, against
-   22% for the MPNN. DFS, topological sort and SCC need global *order*. Sixty set-only bits
-   per node, settled in ~15 steps, cannot carry it.
+   instead of 99.7. Its average falls from 73.3 to 69.1 at half the steps.
+5. **Where everything breaks.** DFS-family algorithms need a global *order*. No model gets
+   above 25% on DFS without hints, and topological sort favours the oracle-step MPNN by
+   15 points. Monotone Tessera also stops thinking too early on large sparse graphs: its
+   settling time does not grow with the graph, and on articulation points at 128 nodes it
+   scores 9.5% against 22% for the MPNN.
 
-PENDING_CLRS_FREE
 
 
 ### 9.2 Sudoku: hard constraint reasoning from 1,000 examples
@@ -937,15 +943,14 @@ PENDING_LM
   discrete states detect halting perfectly on our generated tasks. On CLRS-30's larger
   graphs they oscillate. Monotone states make halting a theorem rather than a hope: 100%
   certified on every official test graph, in 10–28 steps, with no step count supplied.
-* **Accuracy is not yet competitive with tuned fixed-depth baselines on CLRS.** An MPNN
-  told the true step count is more accurate on 8 of the 10 distinct graph tasks. The gap
-  is smallest where settling matches the algorithm (BFS, DAG shortest paths, Kruskal)
-  and largest where the algorithm is sequential (topological sort, DFS family). It must
-  shrink before the halting advantage matters in practice.
-* **Discreteness still costs accuracy.** On Sudoku the continuous twin was far stronger
-  than either discrete variant. On CLRS the free discrete variant beat the monotone one
-  on accuracy, but rarely certified. Discreteness buys certification and exact sparsity;
-  at our scale, it is paid for in accuracy.
+* **Accuracy and guaranteed halting do not yet come together.** With free bits, Tessera
+  matches an MPNN that is *told* the true step count, on average over the ten CLRS graph
+  tasks (72.8 vs 73.3). It is 40 points better on bridges and 15 worse on topological
+  sort. But it certifies only 17% of its answers. With monotone bits it certifies 100%,
+  and gives up 8 points.
+* **Discreteness still costs accuracy on Sudoku.** There the continuous twin was far
+  stronger than either discrete variant. Discreteness buys certification and exact
+  sparsity; at our scale, on that task, it is paid for in accuracy.
 PENDING_LM_SUMMARY
 
 
@@ -959,7 +964,7 @@ stage:
 
 | Stage | Build | Success looks like | Falsified if |
 |-------|-------|--------------------|--------------|
-| 0 (this repo) | Reasoning core on algorithmic tasks | Accuracy that holds 25–1,000× beyond training size; certified halting; compute ∝ information flow | Achieved on three generated tasks (§8). On public benchmarks (§9): certified halting holds, and settling beats fixed depth on Sudoku, but accuracy trails a step-count-oracle baseline on most CLRS-30 graph algorithms |
+| 0 (this repo) | Reasoning core on algorithmic tasks | Accuracy that holds 25–1,000× beyond training size; certified halting; compute ∝ information flow | Achieved on three generated tasks (§8). On public benchmarks (§9): settling beats fixed depth on Sudoku, and on CLRS-30 Tessera matches an oracle-step MPNN on average, or certifies 100% of its answers, but not yet both |
 | 1 | **Learned topologies.** Pointer links over raw token or byte sequences for multi-hop QA, program tracing, and long-dependency benchmarks | Accuracy flat in depth and length where transformers decay | Links cannot be learned without hand-specified structure |
 | 2 | **Tessera-Text-S:** 50–100M-parameter rule, byte patches, masked-settling pretraining, 1B-slot Library | Matches a transformer of equal training FLOPs on held-out likelihood or infill accuracy, at lower inference FLOPs | Masked settling trails by a widening margin as compute grows |
 | 3 | **Reasoning RL + reconsideration** | On math and code benchmarks, accuracy rises with test-time steps; certified answers are far more accurate than uncertified ones | Certificates stop predicting correctness on open-ended tasks |

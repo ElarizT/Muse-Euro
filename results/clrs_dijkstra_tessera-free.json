@@ -1,0 +1,34 @@
+{
+  "alg": "dijkstra",
+  "model": "tessera-free",
+  "params": 131834,
+  "train_steps": 3000,
+  "trained_on": "bellman_ford",
+  "val": {
+    "pi": 0.946044921875,
+    "score": 0.946044921875,
+    "certified": 0.546875,
+    "steps_mean": 50.21484375,
+    "steps_max": 128,
+    "ripple_updates_per_node": 45.2763671875,
+    "eval_seconds": 10.06819748878479
+  },
+  "test": {
+    "pi": 0.8173828125,
+    "score": 0.8173828125,
+    "certified": 0.0625,
+    "steps_mean": 129.6875,
+    "steps_max": 512,
+    "ripple_updates_per_node": 126.150390625,
+    "eval_seconds": 20.330161094665527
+  },
+  "test128": {
+    "pi": 0.698486328125,
+    "score": 0.698486328125,
+    "certified": 0.0625,
+    "steps_mean": 362.625,
+    "steps_max": 1024,
+    "ripple_updates_per_node": 358.505859375,
+    "eval_seconds": 231.75960493087769
+  }
+}
