@@ -1,0 +1,37 @@
+{
+  "alg": "topological_sort",
+  "model": "tessera-free",
+  "params": 156155,
+  "train_steps": 3000,
+  "trained_on": "topological_sort",
+  "val": {
+    "topo": 0.766845703125,
+    "topo_head": 1.0,
+    "score": 0.8834228515625,
+    "certified": 0.1796875,
+    "steps_mean": 70.4140625,
+    "steps_max": 128,
+    "ripple_updates_per_node": 69.549560546875,
+    "eval_seconds": 10.828564643859863
+  },
+  "test": {
+    "topo": 0.32177734375,
+    "topo_head": 0.90625,
+    "score": 0.614013671875,
+    "certified": 0.0,
+    "steps_mean": 211.75,
+    "steps_max": 512,
+    "ripple_updates_per_node": 211.63134765625,
+    "eval_seconds": 30.381954669952393
+  },
+  "test128": {
+    "topo": 0.16259765625,
+    "topo_head": 0.9375,
+    "score": 0.550048828125,
+    "certified": 0.0,
+    "steps_mean": 252.78125,
+    "steps_max": 1024,
+    "ripple_updates_per_node": 252.744140625,
+    "eval_seconds": 503.4867961406708
+  }
+}

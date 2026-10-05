@@ -1,0 +1,4 @@
+bfs / tessera-free: 131834 params  [1s]
+it 0 loss 2.7263 alpha 0.00 | val score 0.1243 cert 0.000 steps 128.0  [6s]  [7s]
+it 250 loss 0.0164 alpha 0.00 | val score 0.7874 cert 0.117 steps 81.7  [60s]  [61s]
+it 500 loss 0.0625 alpha 0.00 | val score 0.9019 cert 0.062 steps 106.3  [117s]  [118s]

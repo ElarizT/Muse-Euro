@@ -1,0 +1,34 @@
+{
+  "alg": "bridges",
+  "model": "tessera-free",
+  "params": 131834,
+  "train_steps": 3000,
+  "trained_on": "bridges",
+  "val": {
+    "is_bridge": 0.993587002992732,
+    "score": 0.993587002992732,
+    "certified": 0.8359375,
+    "steps_mean": 16.66015625,
+    "steps_max": 128,
+    "ripple_updates_per_node": 8.4951171875,
+    "eval_seconds": 2.9958536624908447
+  },
+  "test": {
+    "is_bridge": 0.91848694725626,
+    "score": 0.91848694725626,
+    "certified": 0.0,
+    "steps_mean": 153.625,
+    "steps_max": 512,
+    "ripple_updates_per_node": 50.73388671875,
+    "eval_seconds": 40.784746408462524
+  },
+  "test128": {
+    "is_bridge": 0.7272727272727273,
+    "score": 0.7272727272727273,
+    "certified": 0.15625,
+    "steps_mean": 176.5625,
+    "steps_max": 1024,
+    "ripple_updates_per_node": 27.6591796875,
+    "eval_seconds": 589.759078502655
+  }
+}

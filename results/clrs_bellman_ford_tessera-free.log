@@ -1,0 +1,8 @@
+bellman_ford / tessera-free: 131834 params  [1s]
+it 0 loss 2.7845 alpha 0.00 | val score 0.0439 cert 0.000 steps 128.0  [6s]  [7s]
+it 250 loss 0.2172 alpha 0.00 | val score 0.6965 cert 0.109 steps 64.9  [64s]  [65s]
+it 500 loss 0.2506 alpha 0.00 | val score 0.5952 cert 0.895 steps 16.7  [121s]  [122s]
+it 750 loss 0.1392 alpha 0.00 | val score 0.8066 cert 0.418 steps 35.9  [179s]  [181s]
+it 1000 loss 0.9852 alpha 0.00 | val score 0.5989 cert 0.812 steps 5.2  [232s]  [233s]
+it 1250 loss 0.4503 alpha 0.06 | val score 0.7122 cert 0.098 steps 16.9  [297s]  [298s]
+it 1500 loss 0.3057 alpha 0.33 | val score 0.8167 cert 0.047 steps 89.0  [410s]  [411s]
