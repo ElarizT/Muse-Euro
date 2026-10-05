@@ -1,0 +1,7 @@
+strongly_connected_components / tessera-free: 131834 params  [2s]
+it 0 loss 2.7598 alpha 0.00 | val score 0.0637 cert 0.000 steps 128.0  [8s]  [10s]
+it 250 loss 0.1644 alpha 0.00 | val score 0.4854 cert 0.000 steps 117.9  [85s]  [86s]
+it 500 loss 0.4661 alpha 0.00 | val score 0.4509 cert 0.000 steps 127.8  [163s]  [165s]
+it 750 loss 0.2773 alpha 0.00 | val score 0.3896 cert 0.000 steps 128.0  [243s]  [245s]
+it 1000 loss 0.3948 alpha 0.00 | val score 0.4451 cert 0.000 steps 128.0  [323s]  [324s]
+it 1250 loss 0.2299 alpha 0.06 | val score 0.4563 cert 0.000 steps 128.0  [413s]  [415s]
