@@ -758,7 +758,7 @@ every step-count variant, is in [`results/BENCHMARKS.md`](../results/BENCHMARKS.
 | Dijkstra (same data as Bellman-Ford) | **74.3** / 28 | 95.6 (65) | 95.6 / 95.6 | 96.1 |
 | DAG shortest paths | **88.7** / 11 | 97.5 (83) | 97.5 / 97.5 | 98.2 |
 | MST-Prim | **65.5** / 14 | 74.0 (65) | 74.0 / 74.1 | 86.4 |
-| MST-Kruskal | **88.7** / 16 | KRUSKAL_MPNN | KRUSKAL_MPNN_VAR | 89.8 |
+| MST-Kruskal | **88.7** / 16 | 89.5 (303) | 89.5 / 89.5 | 89.8 |
 | Topological sort | **53.0** / 19 | 76.6 (134) | 76.6 / 76.6 | 87.3 |
 | Articulation points | **56.8** / 12 | 69.6 (355) | 69.2 / 69.8 | 88.3 |
 | Bridges | **64.3** / 10 | 51.2 (355) | 52.5 / 53.1 | 94.0 |
@@ -779,9 +779,9 @@ bridges) disagreed across sources by up to ~3 points.
    (at most 38). The number barely moves from 64 to 128 nodes. The MPNN is handed the true
    algorithm's trajectory length: 3 to 355 steps at 64 nodes, up to 1,279 at 128.
 2. **With the oracle, the fixed-depth model is more accurate.** At our budget of 3,000
-   training steps, the MPNN beats Tessera on 9 of the 10 distinct tasks, by 4 to 24 points.
-   Tessera wins on bridges: +13 points at 64 nodes and +26 at 128, where the MPNN collapses
-   to 16%. Our no-hint MPNN comes within ~1.5 points of the published hint-trained
+   training steps, the MPNN beats Tessera on 9 of the 10 distinct tasks, by 1 to 24 points
+   (Kruskal, 89.5 vs 88.7, is a tie within noise). Tessera wins on bridges: +13 points at
+   64 nodes and +26 at 128, where the MPNN collapses to 16%. Our no-hint MPNN comes within ~1.5 points of the published hint-trained
    numbers on the shortest-path algorithms. Tessera comes within ~1 point on Kruskal and
    SCC.
 3. **Without the oracle, fixed depth is fragile.** Bellman-Ford and Dijkstra have
