@@ -17,3 +17,5 @@ results/*_runner.txt
 results/interrupted/
 checkpoints/lm2_*.pt
 results/*.stdout
+# enwik8 3-hour runs in progress (added with git add -f when finished)
+results/lm2_*_long.log
