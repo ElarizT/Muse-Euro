@@ -297,10 +297,14 @@ def settle(m, nf, ef, max_steps, max_period=60, local_every=8):
     topo = BatchGraph(ctx[1]) if ctx[1] is not None else None
     last_change = torch.full((B, n), -(10 ** 9), dtype=torch.long)
     final = s.clone()
+    active = torch.ones(B, n, dtype=torch.bool)       # what ripple scheduling would recompute
+    updates = torch.zeros(B)
     for t in range(1, max_steps + 1):
         running = period == 0
+        updates += (active & running.unsqueeze(-1)).sum(-1)
         s_new = m.step(xe, ctx, s)
         ch = (s_new != s).any(-1)
+        active = topo.spread(ch) if topo is not None else ch.any(-1, keepdim=True).expand(B, n)
         last_change[ch] = t
         hit = running & ~ch.any(-1)
         period[hit], steps[hit] = 1, t
@@ -325,6 +329,7 @@ def settle(m, nf, ef, max_steps, max_period=60, local_every=8):
             a2 = answers(m.alg, m.decode(xb, efb, sb))
             ok &= all(torch.equal(ans[k], a2[k]) for k in ans)
         cert[b] = ok
+    m.last_updates_per_node = updates / n
     return logits, cert, steps, period
 
 
@@ -336,7 +341,7 @@ def evaluate(m, alg, d, kind, batch=8, max_steps=None, t_mult=1.0):
     m.eval()
     met = Metric(alg)
     N = len(d["lengths"])
-    certs, steps_all = [], []
+    certs, steps_all, upd_all = [], [], []
     for i in range(0, N, batch):
         idx = np.arange(i, min(N, i + batch))
         nf, ef = features(d, idx)
@@ -347,6 +352,7 @@ def evaluate(m, alg, d, kind, batch=8, max_steps=None, t_mult=1.0):
                 logits, cert, steps, _ = settle(m, nf, ef, max_steps or 8 * n)
                 certs.append(cert)
                 steps_all.append(steps)
+                upd_all.append(m.last_updates_per_node)
             else:
                 T = (torch.from_numpy(d["lengths"][idx]).long().float() * t_mult).round().long()
                 logits = run_fixed(m, nf, ef, T)
@@ -357,6 +363,7 @@ def evaluate(m, alg, d, kind, batch=8, max_steps=None, t_mult=1.0):
         res["certified"] = torch.cat(certs).float().mean().item()
         res["steps_mean"] = torch.cat(steps_all).float().mean().item()
         res["steps_max"] = int(torch.cat(steps_all).max())
+        res["ripple_updates_per_node"] = torch.cat(upd_all).mean().item()   # dense = steps_mean
     return res
 
 
