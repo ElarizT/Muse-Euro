@@ -62,7 +62,16 @@ large sizes is *name matching*, not reasoning: with exact names, the same rule s
 
 **Mazes: mark the start→goal path, trained on ≤ 13×13 grids**
 
-⟨R_MAZE⟩
+| grid | 13×13 (training max) | 17×17 | 25×25 | 33×33 | 49×49 | 65×65 |
+|---|---|---|---|---|---|---|
+| Tessera (42K params) | 100% | 100% | 100% | 100% | 100% | **100%** |
+| fixed-depth CNN, 20 layers (416K) | 93% | 19% | 0% | 0% | 0% | 0% |
+
+Every maze up to 65×65, 25× the training area, is solved exactly. Settling time tracks the
+classical dead-end-filling algorithm, which the rule appears to have rediscovered. At 65×65,
+ripple scheduling does 13× fewer cell updates than updating every cell.
+
+![Settling a maze](results/figures/maze_settling.png)
 
 **What the experiments do *not* show** (details in [§8.5](docs/TESSERA.md#85-what-the-experiments-establish-and-what-they-do-not)):
 

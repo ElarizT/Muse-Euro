@@ -1,0 +1,40 @@
+{
+  "params": 415970,
+  "eval": {
+    "4": {
+      "cells": 81,
+      "acc": 1.0,
+      "flops_per_problem": 67184640
+    },
+    "6": {
+      "cells": 169,
+      "acc": 0.9300000071525574,
+      "flops_per_problem": 140175360
+    },
+    "8": {
+      "cells": 289,
+      "acc": 0.1899999976158142,
+      "flops_per_problem": 239708160
+    },
+    "12": {
+      "cells": 625,
+      "acc": 0.0,
+      "flops_per_problem": 518400000
+    },
+    "16": {
+      "cells": 1089,
+      "acc": 0.0,
+      "flops_per_problem": 903260160
+    },
+    "24": {
+      "cells": 2401,
+      "acc": 0.0,
+      "flops_per_problem": 1991485440
+    },
+    "32": {
+      "cells": 4225,
+      "acc": 0.0,
+      "flops_per_problem": 3504384000
+    }
+  }
+}

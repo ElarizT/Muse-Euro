@@ -336,7 +336,7 @@ def maze_settling():
     if not os.path.exists(p):
         return
     from experiments.exp_maze import make_tessera
-    from tessera.core import Grid2D
+    from tessera.core import Grid2D, certified_answer, settle_reactive
     from tessera.tasks import maze_batch
     m = make_tessera(True)
     m.load_state_dict(torch.load(p))
@@ -346,26 +346,24 @@ def maze_settling():
     x, y = maze_batch(1, k, np.random.default_rng(2024))
     topo = Grid2D(H, H)
     e = m.embed(x)
+    res = settle_reactive(m, e, topo, 4000)
+    final, cert = certified_answer(m, e, topo, res)
+    stop = int(res.steps[0])
+    correct = bool((final == y).all())
     s = m.init_state(1, H * H)
-    snaps = []
-    t = 0
     preds = []
-    while True:
-        s2 = m.step(e, s, topo)
-        t += 1
-        preds.append((t, m.readout(e, s2).argmax(-1)[0].view(H, H).numpy()))
-        if torch.equal(s2, s) or t > 3000:
-            break
-        s = s2
-    total = len(preds)
-    picks = sorted(set([0, total // 6, total // 3, total // 2, (3 * total) // 4, total - 1]))
-    fig, axes = plt.subplots(1, len(picks), figsize=(2.2 * len(picks), 2.6))
+    for t in range(1, stop + 1):
+        s = m.step(e, s, topo)
+        preds.append((t, m.readout(e, s).argmax(-1)[0].view(H, H).numpy()))
+    picks = sorted(set([0, stop // 8, stop // 4, stop // 2, (3 * stop) // 4, stop - 1]))
+    fig, axes = plt.subplots(1, len(picks), figsize=(2.2 * len(picks), 2.75))
     xg = x[0].view(H, H).numpy()
+
+    def rgb(h):
+        return [int(h[j:j + 2], 16) / 255 for j in (1, 3, 5)]
     for ax, i in zip(axes, picks):
         step, pr = preds[i]
         img = np.ones((H, H, 3))
-        def rgb(h):
-            return [int(h[j:j + 2], 16) / 255 for j in (1, 3, 5)]
         img[xg == 0] = rgb("#383835")
         img[(xg != 0) & (pr == 1)] = rgb(S1)
         img[(xg != 0) & (pr == 0)] = rgb(BLUE_LIGHT)
@@ -378,9 +376,11 @@ def maze_settling():
         for sp in ax.spines.values():
             sp.set_visible(False)
         ax.set_title(f"step {step}", fontsize=9, color=INK2)
-    fig.suptitle(f"Settling a {H}×{H} maze (trained ≤ 13×13): dark blue = still possibly on the path, "
-                 "light = ruled out", color=INK, fontsize=10.5, fontweight="semibold")
-    finish(fig, "maze_settling.png", "Orange = start, aqua = goal. The final frame is an exact fixed point.")
+    fig.suptitle(f"Settling a {H}×{H} maze (trained on ≤ 13×13): dark blue = possibly on the path, light = ruled out",
+                 color=INK, fontsize=10.5, fontweight="semibold")
+    finish(fig, "maze_settling.png",
+           f"Orange = start, aqua = goal. Certified halt at step {stop}; the final frame "
+           f"{'is exactly the true path' if correct else 'differs from the true path'}.")
 
 
 # ----------------------------------------------------------------------------------------
