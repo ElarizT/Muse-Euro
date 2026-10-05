@@ -1,0 +1,316 @@
+"""Language, round 2: enwik8 (byte level), a redesigned Tessera-LM, and per-token adaptive settling.
+
+Data: enwik8 (the first 10^8 bytes of a 2006 English Wikipedia dump; standard 90M / 5M / 5M
+split, md5 a1fa5ffddb56f4953e226637dabbb36a), read as bytes (vocabulary 256). Metric: bits
+per character, every byte scored with >= 128 bytes of context.
+
+Models (all run side by side with one CPU thread each, for the same number of minutes):
+  gpt        causal transformer, 4 layers, d=256 (pre-LN, RoPE)
+  tessera1   the round-1 Tessera-LM: tanh state REPLACED at every step by a rule that reads a
+             causal window of 4 cells + one attention link (T=4)
+  tessera2   redesigned: the state is a residual stream that the ONE shared rule keeps
+             refining - s <- s + link(LN s) + window(LN s); s <- s + MLP(LN s) - applied
+             T=6 times, i.e. 6 applications of one transformer-sized block (1/4 of gpt's
+             parameters per block, 1.5x its FLOPs). Every iteration is read out and
+             supervised ("deep stability supervision"), so a prediction is usable after
+             any iteration and can settle.
+  tessera2-final   ablation: tessera2 supervised at the last iteration only
+
+Adaptive settling (evaluation only): every byte keeps iterating until its own predicted
+distribution stops changing (KL(p_t || p_{t-1}) < eps); then its state is frozen (later
+bytes still read it). We report BPC against the mean number of rule applications per byte,
+next to the same model run for a fixed number of iterations.
+
+Usage: python -m experiments.exp_lm2 --model gpt|tessera1|tessera2|tessera2-final --minutes 30
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import time
+import zipfile
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from experiments.common import CKPT, Logger, cosine_lr, save_json, seed_all
+from experiments.exp_lm import CausalLinkAttention, TesseraLM
+from tessera.baselines import Transformer
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DATA = os.path.join(ROOT, "data_ext", "enwik8")
+CTX = 256
+VOCAB = 256
+
+
+def load_enwik8():
+    p = os.path.join(DATA, "enwik8")
+    if not os.path.exists(p):
+        with zipfile.ZipFile(os.path.join(DATA, "enwik8.zip")) as z:
+            z.extract("enwik8", DATA)
+    with open(p, "rb") as f:
+        d = torch.frombuffer(bytearray(f.read()), dtype=torch.uint8)
+    assert d.numel() == 100_000_000
+    n = 90_000_000
+    return {"train": d[:n], "valid": d[n:n + 5_000_000], "test": d[n + 5_000_000:]}
+
+
+# --------------------------------------------------------------------------------------
+# Tessera-LM v2
+# --------------------------------------------------------------------------------------
+
+class TesseraLM2(nn.Module):
+    """One shared rule, iterated over a residual state; every iteration is read out."""
+
+    def __init__(self, vocab=VOCAB, w=256, ff=1024, window=4, heads=4, T=6, deep=True):
+        super().__init__()
+        self.w, self.T, self.window, self.deep = w, T, window, deep
+        self.embed = nn.Embedding(vocab, w)
+        self.ln1, self.ln2, self.lnr = nn.LayerNorm(w), nn.LayerNorm(w), nn.LayerNorm(w)
+        self.link = CausalLinkAttention(w, heads)
+        self.local = nn.Linear((window - 1) * w, w)          # the causal window (previous cells)
+        self.mlp = nn.Sequential(nn.Linear(w, ff), nn.GELU(), nn.Linear(ff, w))
+        self.head = nn.Linear(w, vocab)
+
+    def step(self, s):
+        u = self.ln1(s)
+        win = torch.cat([F.pad(u, (0, 0, k, 0))[:, :-k] for k in range(1, self.window)], -1)
+        s = s + self.link(u) + self.local(win)
+        return s + self.mlp(self.ln2(s))
+
+    def readout(self, s):
+        return self.head(self.lnr(s))
+
+    def forward(self, x, T=None, all_steps=False):
+        s = self.embed(x)
+        outs = []
+        for t in range(T or self.T):
+            s = self.step(s)
+            if all_steps:
+                outs.append(self.readout(s))
+        return outs if all_steps else self.readout(s)
+
+    def loss(self, x, y):
+        """Deep supervision: the mean CE over iterations, plus the final one again (so the
+        final prediction carries half the weight)."""
+        if not self.deep:
+            lg = self(x)
+            return F.cross_entropy(lg.reshape(-1, lg.shape[-1]), y.reshape(-1))
+        outs = self(x, all_steps=True)
+        ce = [F.cross_entropy(o.reshape(-1, o.shape[-1]), y.reshape(-1)) for o in outs]
+        return 0.5 * torch.stack(ce).mean() + 0.5 * ce[-1]
+
+    @torch.no_grad()
+    def adaptive(self, x, eps, T_max=None):
+        """Per-byte settling: a byte stops when KL(p_t || p_{t-1}) < eps; its state is frozen.
+        Returns final log-probs and the number of rule applications per byte."""
+        T_max = T_max or self.T
+        s = self.embed(x)
+        active = torch.ones(x.shape, dtype=torch.bool)
+        used = torch.zeros(x.shape)
+        prev = None
+        logp = None
+        for t in range(T_max):
+            new = self.step(s)
+            s = torch.where(active.unsqueeze(-1), new, s)
+            used += active.float()
+            lp = F.log_softmax(self.readout(s), -1)
+            logp = lp if logp is None else torch.where(active.unsqueeze(-1), lp, logp)
+            if prev is not None:
+                kl = (lp.exp() * (lp - prev)).sum(-1)
+                active = active & (kl >= eps)
+            prev = lp
+            if not active.any():
+                break
+        return logp, used
+
+    def n_params(self):
+        return sum(p.numel() for p in self.parameters())
+
+
+def make(name):
+    if name == "gpt":
+        return Transformer(VOCAB, VOCAB, d=256, L=4, h=4, ff=1024, causal=True, rope=True)
+    if name == "tessera1":
+        return TesseraLM(VOCAB)
+    return TesseraLM2(deep=(name == "tessera2"))
+
+
+def lm_loss(m, x, y):
+    if isinstance(m, TesseraLM2):
+        return m.loss(x, y)
+    lg = m(x)
+    return F.cross_entropy(lg.reshape(-1, VOCAB), y.reshape(-1))
+
+
+def flops_per_char(m, T=None):
+    """Multiply-adds x2 per byte (weights + attention over CTX), excluding the embedding."""
+    if isinstance(m, TesseraLM2):
+        block = 2 * sum(p.numel() for n, p in m.named_parameters() if n.startswith(("link", "local", "mlp")))
+        return (T or m.T) * (block + 4 * CTX * m.w) + 2 * m.head.weight.numel()
+    if isinstance(m, TesseraLM):
+        per = 2 * sum(p.numel() for n, p in m.named_parameters() if n.startswith(("rule", "attn", "state_proj")))
+        return m.T * (per + 4 * CTX * m.w) + 2 * sum(p.numel() for p in m.read.parameters())
+    return m.flops(CTX) // CTX
+
+
+# --------------------------------------------------------------------------------------
+# Evaluation
+# --------------------------------------------------------------------------------------
+
+def windows(data, ctx=CTX, stride=128, max_chars=None, batch=16):
+    if max_chars:
+        data = data[:max_chars]
+    data = data.long()
+    starts = list(range(0, max(1, len(data) - ctx), stride))
+    for i in range(0, len(starts), batch):
+        ss = starts[i:i + batch]
+        x = torch.stack([data[s:s + ctx] for s in ss])
+        y = torch.stack([data[s + 1:s + ctx + 1] for s in ss])
+        lo = torch.tensor([0 if s == 0 else ctx - stride for s in ss])
+        yield x, y, lo
+
+
+def score(logp, y, lo):
+    """Sum of NLL (nats) and count over the scored positions of each window."""
+    nll = -logp.gather(-1, y.unsqueeze(-1)).squeeze(-1)
+    keep = torch.arange(y.shape[1]).unsqueeze(0) >= lo.unsqueeze(1)
+    return (nll * keep).sum().item(), keep.sum().item(), keep
+
+
+@torch.no_grad()
+def bpc(m, data, max_chars=None, T=None):
+    m.eval()
+    tot, n = 0.0, 0
+    for x, y, lo in windows(data, max_chars=max_chars):
+        lg = m(x, T=T) if isinstance(m, TesseraLM2) else m(x)
+        a, b, _ = score(F.log_softmax(lg, -1), y, lo)
+        tot, n = tot + a, n + b
+    m.train()
+    return tot / n / math.log(2)
+
+
+@torch.no_grad()
+def adaptive_curve(m, data, max_chars, eps_list):
+    """BPC vs mean rule applications: fixed T = 1..T_max, and adaptive settling per eps."""
+    m.eval()
+    fixed = []
+    for T in range(1, m.T + 1):
+        fixed.append(dict(T=T, iters=T, bpc=bpc(m, data, max_chars, T=T)))
+    m.eval()
+    adapt = []
+    for eps in eps_list:
+        tot, n, used = 0.0, 0, 0.0
+        for x, y, lo in windows(data, max_chars=max_chars):
+            logp, u = m.adaptive(x, eps)
+            a, b, keep = score(logp, y, lo)
+            tot, n, used = tot + a, n + b, used + (u * keep).sum().item()
+        adapt.append(dict(eps=eps, iters=used / n, bpc=tot / n / math.log(2)))
+    m.train()
+    return fixed, adapt
+
+
+# --------------------------------------------------------------------------------------
+# Training
+# --------------------------------------------------------------------------------------
+
+def train(name, minutes, log, data, B=32, seed=0, resume=None, eval_chars=250_000):
+    seed_all(seed)
+    tr = data["train"]
+    m = make(name)
+    lr = 1e-3 if name == "tessera1" else 6e-4
+    gen = torch.Generator().manual_seed(seed)
+
+    def batch():
+        ix = torch.randint(0, len(tr) - CTX - 1, (B,), generator=gen)
+        x = torch.stack([tr[i:i + CTX] for i in ix]).long()
+        y = torch.stack([tr[i + 1:i + CTX + 1] for i in ix]).long()
+        return x, y
+
+    opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=0.1, betas=(0.9, 0.95))
+    for k in range(8):                       # calibrate the step budget: 2 warm-up + 6 timed steps
+        if k == 2:
+            t = time.time()
+        x, y = batch()
+        opt.zero_grad()
+        lm_loss(m, x, y).backward()
+    per_step = (time.time() - t) / 6
+    steps = max(50, int(minutes * 60 / per_step * 0.92))
+    opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=0.1, betas=(0.9, 0.95))
+    best, start = (1e9, None, -1), 0
+    if resume and os.path.exists(resume):
+        ck = torch.load(resume, weights_only=False)
+        m.load_state_dict(ck["model"])
+        opt.load_state_dict(ck["opt"])
+        gen.set_state(ck["gen"])
+        best, start, steps, per_step = ck["best"], ck["it"] + 1, ck["steps"], ck["per_step"]
+        log(f"resumed at it {start} of {steps}")
+    else:
+        log(f"{name}: {sum(p.numel() for p in m.parameters()) / 1e6:.2f}M params, "
+            f"{flops_per_char(m) / 1e6:.1f} MFLOP/char, {per_step:.2f}s/step -> {steps} steps")
+    t0 = time.time()
+    every = max(100, steps // 8)
+    for it in range(start, steps):
+        for g in opt.param_groups:
+            g["lr"] = cosine_lr(it, steps, lr, warmup=100)
+        x, y = batch()
+        loss = lm_loss(m, x, y)
+        opt.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
+        opt.step()
+        if it % every == 0 or it == steps - 1:
+            v = bpc(m, data["valid"], max_chars=eval_chars)
+            log(f"it {it} loss {loss.item() / math.log(2):.3f} | valid({eval_chars // 1000}k) {v:.4f} bpc  "
+                f"[{time.time() - t0:.0f}s]")
+            if v <= best[0]:
+                best = (v, {k: t.clone() for k, t in m.state_dict().items()}, it)
+            if resume:
+                torch.save(dict(model=m.state_dict(), opt=opt.state_dict(), gen=gen.get_state(), best=best,
+                                it=it, steps=steps, per_step=per_step), resume + ".tmp")
+                os.replace(resume + ".tmp", resume)
+    m.load_state_dict(best[1])
+    log(f"selected weights from it {best[2]} (valid {best[0]:.4f} bpc)")
+    return m, steps, per_step
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", required=True, choices=["gpt", "tessera1", "tessera2", "tessera2-final"])
+    ap.add_argument("--minutes", type=float, default=30)
+    ap.add_argument("--threads", type=int, default=1)
+    ap.add_argument("--tag", default="")
+    ap.add_argument("--test_chars", type=int, default=1_000_000)
+    ap.add_argument("--eval_only", action="store_true")
+    args = ap.parse_args()
+    torch.set_num_threads(args.threads)
+    name = f"lm2_{args.model}{args.tag}"
+    log = Logger(name)
+    data = load_enwik8()
+    if args.eval_only:
+        m = make(args.model)
+        m.load_state_dict(torch.load(f"{CKPT}/{name}.pt"))
+        res = dict(model=args.model)
+    else:
+        resume = f"{CKPT}/resume_{name}.pt"
+        m, steps, per_step = train(args.model, args.minutes, log, data, resume=resume)
+        torch.save(m.state_dict(), f"{CKPT}/{name}.pt")
+        os.remove(resume)
+        res = dict(model=args.model, params=sum(p.numel() for p in m.parameters()), train_minutes=args.minutes,
+                   steps=steps, sec_per_step=per_step, flops_per_char=flops_per_char(m))
+    res["test_chars"] = args.test_chars
+    res["test_bpc"] = bpc(m, data["test"], max_chars=args.test_chars)
+    log(f"test ({args.test_chars} bytes): {res['test_bpc']:.4f} bpc")
+    if isinstance(m, TesseraLM2):
+        fixed, adapt = adaptive_curve(m, data["test"], 200_000, [0.3, 0.1, 0.03, 0.01, 0.003])
+        res["fixed_T"], res["adaptive"] = fixed, adapt
+        res["flops_per_iteration"] = flops_per_char(m, T=1) - 2 * m.head.weight.numel()
+        log(f"fixed T: {fixed}")
+        log(f"adaptive: {adapt}")
+    save_json(f"{name}.json", res)
+
+
+if __name__ == "__main__":
+    main()
