@@ -35,6 +35,11 @@ def pct(v, nd=1):
     return "—" if v is None else f"{100 * v:.{nd}f}"
 
 
+def pc(v):
+    """a rate as a whole percentage, with the % sign"""
+    return "—" if v is None else f"{100 * v:.0f}%"
+
+
 def num(v, nd=1):
     return "—" if v is None else f"{v:.{nd}f}"
 
@@ -71,8 +76,8 @@ def clrs_table(split="test"):
         p = ""
         if pub:
             p = f" {r['published']:.1f}{'*' if r['alg'] in UNCERTAIN else ''} |" if r["published"] is not None else " — |"
-        out.append(f"| {r['name']} | **{pct(r['tessera'])}** | {pct(r['cert'], 0)}% | {num(r['steps'])} | "
-                   f"{pct(r['free'])} | {pct(r['free_cert'], 0)}% | {pct(r['mpnn'])} | {pct(r['mpnn2'])} | "
+        out.append(f"| {r['name']} | **{pct(r['tessera'])}** | {pc(r['cert'])} | {num(r['steps'])} | "
+                   f"{pct(r['free'])} | {pc(r['free_cert'])} | {pct(r['mpnn'])} | {pct(r['mpnn2'])} | "
                    f"{pct(r['mpnn_half'])} |" + p)
     keys = ("tessera", "cert", "free", "free_cert", "mpnn", "mpnn2", "mpnn_half")
     have = [r for r in rows if all(r[k] is not None for k in keys)]
@@ -82,8 +87,8 @@ def clrs_table(split="test"):
         if pub:
             pubs = [r["published"] for r in have]
             p = f" {sum(pubs) / len(pubs):.1f} |" if all(x is not None for x in pubs) else " |"
-        out.append(f"| *Average over {len(have)}* | **{pct(avg['tessera'])}** | {pct(avg['cert'], 0)}% | | "
-                   f"{pct(avg['free'])} | {pct(avg['free_cert'], 0)}% | {pct(avg['mpnn'])} | {pct(avg['mpnn2'])} | "
+        out.append(f"| *Average over {len(have)}* | **{pct(avg['tessera'])}** | {pc(avg['cert'])} | | "
+                   f"{pct(avg['free'])} | {pc(avg['free_cert'])} | {pct(avg['mpnn'])} | {pct(avg['mpnn2'])} | "
                    f"{pct(avg['mpnn_half'])} |" + p)
     return "\n".join(out)
 
@@ -92,7 +97,7 @@ def clrs_figure():
     rows = [r for r in clrs_rows("test") if r["tessera"] is not None and r["mpnn"] is not None]
     if not rows:
         return
-    fig, ax = plt.subplots(figsize=(11, 4.8))
+    fig, ax = plt.subplots(figsize=(11, 5.4))
     xs = range(len(rows))
     w = 0.2
     bars = [("tessera", "Tessera, monotone state: stops at a certified fixed point (never told how long)", S1, -1.5 * w),
@@ -100,16 +105,18 @@ def clrs_figure():
             ("mpnn", "MPNN: told the true number of steps (CLRS protocol)", S2, 0.5 * w),
             ("mpnn2", "MPNN: run 2× the true number of steps", S4, 1.5 * w)]
     for key, label, color, dx in bars:
-        ax.bar([x + dx for x in xs], [100 * (r[key] or 0) for r in rows], w * 0.92, color=color, label=label, zorder=3)
+        ax.bar([x + dx for x in xs], [100 * (r[key] or 0) for r in rows], w, color=color, label=label, zorder=3,
+               edgecolor=SURFACE, linewidth=1.5)          # surface gap between adjacent bars
     pubs = [(x, r["published"]) for x, r in zip(xs, rows) if r["published"] is not None]
     ax.scatter([p[0] for p in pubs], [p[1] for p in pubs], marker="_", s=420, lw=2.2, color=INK2, zorder=4,
                label="Triplet-GMPNN trained WITH hints (published)")
     ax.set_xticks(list(xs))
     ax.set_xticklabels([r["name"] for r in rows], rotation=28, ha="right")
     ax.set_ylabel("official CLRS score, 64-node test set (%)")
-    ax.set_ylim(0, 112)
-    ax.set_title("CLRS-30 without hints: trained on ≤16 nodes, tested on the official 64-node graphs")
-    ax.legend(loc="upper center", fontsize=8, ncol=2, bbox_to_anchor=(0.5, 1.0))
+    ax.grid(axis="x", visible=False)
+    ax.set_ylim(0, 100)
+    ax.set_title("CLRS-30 without hints: trained on ≤16 nodes, tested on the official 64-node graphs", pad=58)
+    ax.legend(loc="lower center", fontsize=8.5, ncol=2, bbox_to_anchor=(0.5, 1.0), frameon=False)
     finish(fig, "bench_clrs.png", "Same network and topology for every model; official metric (pointer accuracy / "
                                   "mask F1). One training run each (seed 0, 3,000 steps).")
 
@@ -176,6 +183,7 @@ def sudoku_figure():
     axes[0].set_title("blank cells filled correctly, one settle / one pass", fontsize=11)
     axes[1].set_title("puzzles solved with reconsideration (≤ 64 settles)", fontsize=11)
     for ax in axes:
+        ax.grid(axis="x", visible=False)
         ax.set_xticks(list(xs))
         ax.set_xticklabels(names, rotation=25, ha="right", fontsize=8.5)
         ax.set_ylim(0, 105)
