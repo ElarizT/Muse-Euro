@@ -33,8 +33,9 @@ TOPO = sudoku_topology()
 TEST_SETS = ["test_kaggle", "test_clue17", "test_magictour1465", "test_forum_hardest", "test_forum_11plus"]
 
 
-def make_tessera():
-    return Tessera(10, 9, TOPO.K, state_dim=32, width=96, hidden=256, quantize=True, gated=False)
+def make_tessera(monotone=False):
+    return Tessera(10, 9, TOPO.K, state_dim=32, width=96, hidden=256, quantize=True, gated=False,
+                   monotone=monotone)
 
 
 class SudokuTF(nn.Module):
@@ -68,12 +69,12 @@ def batches(x, y, B, gen):
         yield augment(x[idx], y[idx], gen)
 
 
-def train_tessera(steps, log, B=32, lr=1e-3, seed=0):
+def train_tessera(steps, log, B=32, lr=1e-3, seed=0, monotone=False):
     seed_all(seed)
     gen = torch.Generator().manual_seed(seed)
     x, y, _ = load("train")
     xv, yv, _ = load("val")
-    model = make_tessera()
+    model = make_tessera(monotone)
     alpha = harden_schedule(steps)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.0)
     it_data = batches(x, y, B, gen)
@@ -268,7 +269,7 @@ def eval_search(predict, x, y, max_nodes, batch=100):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default="tessera", choices=["tessera", "tf"])
+    ap.add_argument("--model", default="tessera", choices=["tessera", "tessera-m", "tf"])
     ap.add_argument("--steps", type=int, default=4000)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--eval_only", action="store_true")
@@ -279,12 +280,12 @@ def main():
     torch.set_num_threads(args.threads)
     log = Logger(f"sudoku_{args.model}")
     ck = f"{CKPT}/sudoku_{args.model}.pt"
-    if args.model == "tessera":
-        model = make_tessera()
+    if args.model.startswith("tessera"):
+        model = make_tessera(monotone=args.model == "tessera-m")
         if args.eval_only:
             model.load_state_dict(torch.load(ck))
         else:
-            model = train_tessera(args.steps, log)
+            model = train_tessera(args.steps, log, monotone=args.model == "tessera-m")
             torch.save(model.state_dict(), ck)
     else:
         model = SudokuTF()
@@ -298,11 +299,11 @@ def main():
     for name in TEST_SETS:
         x, y, g = load(name)
         x, y = x[:args.test_n], y[:args.test_n]
-        r = eval_tessera(model, x, y, reactive=True) if args.model == "tessera" else eval_tf(model, x, y)
+        r = eval_tessera(model, x, y, reactive=True) if args.model != "tf" else eval_tf(model, x, y)
         r["n"] = int(x.shape[0])
         res["test"][name] = r
         log(name, {k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
-    predict = tessera_predictor(model) if args.model == "tessera" else tf_predictor(model)
+    predict = tessera_predictor(model) if args.model != "tf" else tf_predictor(model)
     for name in TEST_SETS:
         x, y, g = load(name)
         x, y, g = x[:args.search_n], y[:args.search_n], g[:args.search_n]

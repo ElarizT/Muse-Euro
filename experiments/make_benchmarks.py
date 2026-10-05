@@ -46,17 +46,15 @@ def num(v, nd=1):
 def clrs_rows(split="test"):
     rows = []
     for alg, name in CLRS_ALGS:
-        t, m = load(f"clrs_{alg}_tessera.json"), load(f"clrs_{alg}_mpnn.json")
-        if t is None and m is None:
+        t, f, m = (load(f"clrs_{alg}_{k}.json") for k in ("tessera", "tessera-free", "mpnn"))
+        if t is None and f is None and m is None:
             continue
+        g = lambda r, key, sub="score": r[key][sub] if r and key in r else None  # noqa: E731
         rows.append(dict(
             alg=alg, name=name,
-            tessera=t[split]["score"] if t else None,
-            cert=t[split]["certified"] if t else None,
-            steps=t[split]["steps_mean"] if t else None,
-            mpnn=m[split]["score"] if m else None,
-            mpnn2=m[split + "_2x_steps"]["score"] if m else None,
-            mpnn_half=m[split + "_half_steps"]["score"] if m else None,
+            tessera=g(t, split), cert=g(t, split, "certified"), steps=g(t, split, "steps_mean"),
+            free=g(f, split), free_cert=g(f, split, "certified"),
+            mpnn=g(m, split), mpnn2=g(m, split + "_2x_steps"), mpnn_half=g(m, split + "_half_steps"),
             published=PUBLISHED.get(alg) if split == "test" else None))
     return rows
 
@@ -65,24 +63,28 @@ def clrs_table(split="test"):
     rows = clrs_rows(split)
     if not rows:
         return ""
-    head = ("| Algorithm | **Tessera-D** (no step count) | certified | mean steps | MPNN, oracle steps "
-            "| MPNN, 2× steps | MPNN, ½× steps |" + (" Triplet-GMPNN *with hints* (published) |" if split == "test" else ""))
-    sep = "|---|---|---|---|---|---|---|" + ("---|" if split == "test" else "")
-    out = [head, sep]
+    pub = split == "test"
+    out = ["| Algorithm | **Tessera** (monotone) | certified | steps to fixed point | Tessera-free | certified "
+           "| MPNN, oracle steps | MPNN, 2× steps | MPNN, ½× steps |" + (" Triplet-GMPNN *with hints* |" if pub else ""),
+           "|---|---|---|---|---|---|---|---|---|" + ("---|" if pub else "")]
     for r in rows:
-        pub = "" if split != "test" else (f" {r['published']:.1f}{'*' if r['alg'] in UNCERTAIN else ''} |"
-                                           if r["published"] is not None else " — |")
-        out.append(f"| {r['name']} | **{pct(r['tessera'])}** | {pct(r['cert'], 0)}% | "
-                   f"{num(r['steps'], 0)} | "
-                   f"{pct(r['mpnn'])} | {pct(r['mpnn2'])} | {pct(r['mpnn_half'])} |" + pub)
-    have = [r for r in rows if r["tessera"] is not None and r["mpnn"] is not None]
+        p = ""
+        if pub:
+            p = f" {r['published']:.1f}{'*' if r['alg'] in UNCERTAIN else ''} |" if r["published"] is not None else " — |"
+        out.append(f"| {r['name']} | **{pct(r['tessera'])}** | {pct(r['cert'], 0)}% | {num(r['steps'])} | "
+                   f"{pct(r['free'])} | {pct(r['free_cert'], 0)}% | {pct(r['mpnn'])} | {pct(r['mpnn2'])} | "
+                   f"{pct(r['mpnn_half'])} |" + p)
+    keys = ("tessera", "cert", "free", "free_cert", "mpnn", "mpnn2", "mpnn_half")
+    have = [r for r in rows if all(r[k] is not None for k in keys)]
     if have:
-        k = len(have)
-        avg = lambda key: sum(r[key] for r in have) / k  # noqa: E731
-        pubs = [r["published"] for r in have if r["published"] is not None]
-        out.append(f"| *Average ({k})* | **{pct(avg('tessera'))}** | {pct(avg('cert'), 0)}% | | {pct(avg('mpnn'))} | "
-                   f"{pct(avg('mpnn2'))} | {pct(avg('mpnn_half'))} |"
-                   + (f" {sum(pubs) / len(pubs):.1f} |" if split == "test" and len(pubs) == k else (" |" if split == "test" else "")))
+        avg = {k: sum(r[k] for r in have) / len(have) for k in keys}
+        p = ""
+        if pub:
+            pubs = [r["published"] for r in have]
+            p = f" {sum(pubs) / len(pubs):.1f} |" if all(x is not None for x in pubs) else " |"
+        out.append(f"| *Average over {len(have)}* | **{pct(avg['tessera'])}** | {pct(avg['cert'], 0)}% | | "
+                   f"{pct(avg['free'])} | {pct(avg['free_cert'], 0)}% | {pct(avg['mpnn'])} | {pct(avg['mpnn2'])} | "
+                   f"{pct(avg['mpnn_half'])} |" + p)
     return "\n".join(out)
 
 
@@ -90,25 +92,26 @@ def clrs_figure():
     rows = [r for r in clrs_rows("test") if r["tessera"] is not None and r["mpnn"] is not None]
     if not rows:
         return
-    fig, ax = plt.subplots(figsize=(10, 4.6))
+    fig, ax = plt.subplots(figsize=(11, 4.8))
     xs = range(len(rows))
-    w = 0.26
-    bars = [("tessera", "Tessera-D: settles until certified (never told how long)", S1, -w),
-            ("mpnn", "MPNN: told the true number of steps (CLRS protocol)", S2, 0),
-            ("mpnn2", "MPNN: run 2× the true number of steps", S4, w)]
+    w = 0.2
+    bars = [("tessera", "Tessera, monotone state: stops at a certified fixed point (never told how long)", S1, -1.5 * w),
+            ("free", "Tessera, free state (bits may be cleared)", S3, -0.5 * w),
+            ("mpnn", "MPNN: told the true number of steps (CLRS protocol)", S2, 0.5 * w),
+            ("mpnn2", "MPNN: run 2× the true number of steps", S4, 1.5 * w)]
     for key, label, color, dx in bars:
-        ax.bar([x + dx for x in xs], [100 * r[key] for r in rows], w * 0.92, color=color, label=label, zorder=3)
-    pub = [(x, r["published"]) for x, r in zip(xs, rows) if r["published"] is not None]
-    ax.scatter([p[0] for p in pub], [p[1] for p in pub], marker="_", s=380, lw=2.2, color=INK2, zorder=4,
+        ax.bar([x + dx for x in xs], [100 * (r[key] or 0) for r in rows], w * 0.92, color=color, label=label, zorder=3)
+    pubs = [(x, r["published"]) for x, r in zip(xs, rows) if r["published"] is not None]
+    ax.scatter([p[0] for p in pubs], [p[1] for p in pubs], marker="_", s=420, lw=2.2, color=INK2, zorder=4,
                label="Triplet-GMPNN trained WITH hints (published)")
     ax.set_xticks(list(xs))
     ax.set_xticklabels([r["name"] for r in rows], rotation=28, ha="right")
-    ax.set_ylabel("official CLRS score on 64-node graphs (%)")
-    ax.set_ylim(0, 105)
-    ax.set_title("CLRS-30, no hints: train on ≤16 nodes, test on the official 64-node test set")
-    ax.legend(loc="lower left", fontsize=8.5, ncol=2)
-    finish(fig, "bench_clrs.png", "Same network for both models; scores are pointer accuracy / mask F1 as in "
-                                  "clrs/_src/evaluation.py. Bars: one training run (seed 0) each.")
+    ax.set_ylabel("official CLRS score, 64-node test set (%)")
+    ax.set_ylim(0, 112)
+    ax.set_title("CLRS-30 without hints: trained on ≤16 nodes, tested on the official 64-node graphs")
+    ax.legend(loc="upper center", fontsize=8, ncol=2, bbox_to_anchor=(0.5, 1.0))
+    finish(fig, "bench_clrs.png", "Same network and topology for every model; official metric (pointer accuracy / "
+                                  "mask F1). One training run each (seed 0, 3,000 steps).")
 
 
 # --------------------------------------------------------------------------------------

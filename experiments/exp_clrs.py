@@ -1,23 +1,28 @@
 """Real-world benchmark: CLRS-30 graph algorithms (Velickovic et al., 2022), no hints,
 out-of-distribution size generalisation: train on graphs with <= 16 nodes, test on the
 official CLRS-30 test set (64 nodes; regenerated bit-for-bit, see experiments/clrs_data.py)
-and on 128-node graphs.
+and on 128-node graphs. Training data follow the official training script (sizes 4-16,
+edge probability varied, random node positions).
 
-Both models share one network: node states are updated by a shared rule that reads every
-node through max-aggregated messages m_ij = GELU(a(u_i) + b(u_j) + c(edge_ij)) (the
-max-aggregation MPNN of the CLRS baselines, fully connected, edge features = weights and
-adjacency in both directions). Decoders are CLRS-style (pointer over all nodes, masks, ...).
+All models share one network. The topology is the input graph itself: each node reads its
+neighbours (either edge direction) and itself through max-aggregated messages
+m_ij = GELU(a(u_i) + b(u_j) + c(edge_ij)) (the max-aggregation MPNN of the CLRS baselines),
+then a shared update MLP produces its next state. Decoders are CLRS-style (pointers over all
+nodes, node / edge masks, mask_one).
 
-  mpnn     CLRS protocol: continuous state, the processor runs for the ground-truth
-           trajectory length of each instance (an oracle step count), loss on the last step.
-  tessera  Tessera recipe: 60-bit discrete states, trained with a random number of steps and
-           deep supervision of the final steps (solve-then-settle, continuous -> discrete
-           curriculum); at test time it is NOT told how long to run: it settles until it can
-           certify that its state will never change again (exact fixed point / cycle).
+  mpnn          CLRS protocol: continuous state; the processor runs for the ground-truth
+                trajectory length of each instance (an ORACLE step count); loss at the end.
+  tessera       Tessera-D with MONOTONE (set-only) 60-bit states: a bit can be switched on
+                but never off, so a node changes at most 60 times and settling provably
+                reaches an exact fixed point. Trained solve-then-settle (random horizons,
+                deep stability supervision, continuous -> discrete curriculum). At test time
+                it is NOT told how long to run: it stops at the certified fixed point.
+  tessera-free  the same, but bits may also be cleared (with Tessera's binary write gate);
+                halting is then certified only if an exact fixed point / cycle is found.
 
 Metric: the official CLRS one (pointer / mask_one accuracy, mask F1, averaged over outputs).
 
-Usage: python -m experiments.exp_clrs --alg bellman_ford --model tessera|mpnn
+Usage: python -m experiments.exp_clrs --alg bellman_ford --model tessera|tessera-free|mpnn
 """
 from __future__ import annotations
 
@@ -124,9 +129,13 @@ class NodeDecoder(nn.Module):
 
 
 class GraphTessera(nn.Module):
-    def __init__(self, alg, D=60, w=128, h=128, hidden=128, quantize=True, gated=False, sparse=True):
+    def __init__(self, alg, D=60, w=128, h=128, hidden=128, quantize=True, gated=False, sparse=True,
+                 monotone=False):
         super().__init__()
         self.alg, self.D, self.quantize, self.gated, self.alpha = alg, D, quantize, gated, 1.0
+        # monotone ("set-only") state: a bit can be switched on but never off, so a node can
+        # change at most D times and settling MUST reach an exact fixed point within n*D steps
+        self.monotone = monotone
         self.sparse = sparse        # messages only along the input graph's edges (else: all pairs)
         self.node_enc = nn.Linear(N_NODE_F, w)
         self.edge_enc = nn.Linear(N_EDGE_F, h)
@@ -150,6 +159,8 @@ class GraphTessera(nn.Module):
         return soft + self.alpha * (ste_sign(z) - soft)
 
     def init_state(self, B, n):
+        if self.monotone:           # every bit starts OFF (a bit that starts on could never be used)
+            return -torch.ones(B, n, self.D)
         return self.q(self.s0).expand(B, n, -1).contiguous()
 
     def encode(self, nf, ef):
@@ -165,12 +176,15 @@ class GraphTessera(nn.Module):
             m = m.masked_fill(~nbr.unsqueeze(-1), float("-inf"))
         m = m.amax(2)
         z = self.upd(torch.cat([u, m], -1))
+        if self.monotone:
+            return torch.maximum(s, self.q(z))
         if not self.gated:
             return self.q(z)
         # optional update gate (the "G" of Triplet-GMPNN): closed = keep the state exactly.
         # Off by default: on Bellman-Ford the binary gate stayed closed from initialisation
         # and the processor was never used (val 0.59 vs 0.80 without it after 400 steps).
         g = ste_step(z[..., -1:]) if self.quantize else torch.sigmoid(z[..., -1:])
+        self.last_gate = g
         return g * self.q(z[..., :-1]) + (1 - g) * s
 
     def decode(self, xe, ef, s):
@@ -179,6 +193,17 @@ class GraphTessera(nn.Module):
 
     def n_params(self):
         return sum(p.numel() for p in self.parameters())
+
+
+MODELS = {   # name -> GraphTessera kwargs (all share the network and the sparse topology)
+    "tessera": dict(quantize=True, monotone=True),          # set-only bits: halting guaranteed
+    "tessera-free": dict(quantize=True, gated=True),        # bits may be set and cleared
+    "mpnn": dict(quantize=False),                            # continuous state, CLRS protocol
+}
+
+
+def make_model(alg, kind):
+    return GraphTessera(alg, **MODELS[kind])
 
 
 def answers(alg, logits):
@@ -316,7 +341,7 @@ def evaluate(m, alg, d, kind, batch=8, max_steps=None, t_mult=1.0):
         y = targets(d, alg, idx)
         n = nf.shape[1]
         with torch.no_grad():
-            if kind == "tessera":
+            if kind != "mpnn":
                 logits, cert, steps, _ = settle(m, nf, ef, max_steps or 8 * n)
                 certs.append(cert)
                 steps_all.append(steps)
@@ -326,21 +351,23 @@ def evaluate(m, alg, d, kind, batch=8, max_steps=None, t_mult=1.0):
         met.add(logits, y)
     m.train()
     res = met.scores()
-    if kind == "tessera":
+    if kind != "mpnn":
         res["certified"] = torch.cat(certs).float().mean().item()
         res["steps_mean"] = torch.cat(steps_all).float().mean().item()
         res["steps_max"] = int(torch.cat(steps_all).max())
     return res
 
 
-def train(alg, kind, steps, log, B=32, lr=1e-3, seed=0, eval_every=250, k_grad=24, settle_w=1.0):
+def train(alg, kind, steps, log, B=32, lr=1e-3, seed=0, eval_every=250, k_grad=24, settle_w=1.0,
+          write_w=0.0):
     seed_all(seed)
     pools = {n: clrs_data.load(alg, f"train{n}") for n in clrs_data.TRAIN_SIZES}
     val = clrs_data.load(alg, "val")
-    m = GraphTessera(alg, quantize=(kind == "tessera"))
+    m = make_model(alg, kind)
     opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=1e-4)
     gen = torch.Generator().manual_seed(seed)
-    alpha = harden_schedule(steps) if kind == "tessera" else None
+    settling = kind != "mpnn"
+    alpha = harden_schedule(steps) if settling else None
     sizes = clrs_data.TRAIN_SIZES
     best = (-1.0, None, -1)
     t0 = time.time()
@@ -353,7 +380,7 @@ def train(alg, kind, steps, log, B=32, lr=1e-3, seed=0, eval_every=250, k_grad=2
         idx = torch.randint(len(d["lengths"]), (B,), generator=gen).numpy()
         nf, ef = features(d, idx, random_pos=gen)
         y = targets(d, alg, idx)
-        if kind == "tessera":
+        if settling:
             # the maze recipe (exp_maze.py): solve first, then deep stability supervision
             # over horizons 2-4x longer than the computation needs (need ~ graph size)
             m.alpha = alpha(it)
@@ -378,6 +405,8 @@ def train(alg, kind, steps, log, B=32, lr=1e-3, seed=0, eval_every=250, k_grad=2
                     loss = loss + output_loss(alg, m.decode(xe, ef, s), y) / len(sup)
                     if m.alpha > 0:                  # fraction of state bits that flipped
                         loss = loss + settle_w * ((s - prev) ** 2).mean() / 4 / len(sup)
+                        if m.gated and write_w > 0:  # charge for every open write gate
+                            loss = loss + write_w * m.last_gate.mean() / len(sup)
         else:
             T_each = torch.from_numpy(d["lengths"][idx]).long()
             loss = output_loss(alg, run_fixed(m, nf, ef, T_each), y)
@@ -387,23 +416,24 @@ def train(alg, kind, steps, log, B=32, lr=1e-3, seed=0, eval_every=250, k_grad=2
         opt.step()
         if it % eval_every == 0 or it == steps - 1:
             v = evaluate(m, alg, val, kind, batch=64)
-            extra = f" cert {v['certified']:.3f} steps {v['steps_mean']:.1f}" if kind == "tessera" else ""
+            extra = f" cert {v['certified']:.3f} steps {v['steps_mean']:.1f}" if settling else ""
             log(f"it {it} loss {loss.item():.4f} alpha {m.alpha:.2f} | val score {v['score']:.4f}{extra}"
                 f"  [{time.time() - t0:.0f}s]")
-            ready = kind != "tessera" or m.alpha >= 1.0
+            ready = not settling or m.alpha >= 1.0
             # Tessera: in-distribution accuracy + 0.5 x certified rate (as for mazes)
-            sel = v["score"] + (0.5 * v["certified"] if kind == "tessera" else 0.0)
+            sel = v["score"] + (0.5 * v["certified"] if settling else 0.0)
             if ready and sel >= best[0]:
                 best = (sel, {k: t.clone() for k, t in m.state_dict().items()}, it)
-    m.load_state_dict(best[1])
-    log(f"selected weights from it {best[2]} (selection score {best[0]:.4f})")
+    if best[1] is not None:
+        m.load_state_dict(best[1])
+        log(f"selected weights from it {best[2]} (selection score {best[0]:.4f})")
     return m
 
 
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--alg", required=True, choices=list(OUTPUTS))
-    ap.add_argument("--model", required=True, choices=["tessera", "mpnn"])
+    ap.add_argument("--model", required=True, choices=list(MODELS))
     ap.add_argument("--steps", type=int, default=3000)
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--eval_only", action="store_true")
@@ -415,7 +445,7 @@ def main():
     log = Logger(f"clrs_{args.alg}_{args.model}")
     path = f"{CKPT}/clrs_{args.ckpt_alg or args.alg}_{args.model}.pt"
     if args.eval_only or args.ckpt_alg:
-        m = GraphTessera(args.alg, quantize=(args.model == "tessera"))
+        m = make_model(args.alg, args.model)
         m.load_state_dict(torch.load(path))
     else:
         m = train(args.alg, args.model, args.steps, log)

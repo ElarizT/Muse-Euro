@@ -230,12 +230,17 @@ class Tessera(nn.Module):
     gated     each cell also emits a binary WRITE gate; with the gate closed the cell
               keeps its state. Keeping is the default and writing is charged for in the
               loss, so a settled workspace is an easy, exact resting point.
+    monotone  set-only state: a bit can be switched on but never off (s' = max(s, q(z)),
+              all bits start off). A cell can then change at most state_dim times, so
+              settling provably reaches an exact fixed point within N * state_dim steps:
+              halting is guaranteed by construction, not just detected.
     """
 
     def __init__(self, n_in, n_out, K, state_dim=16, width=48, hidden=128, quantize=True,
-                 gated=True):
+                 gated=True, monotone=False):
         super().__init__()
-        self.gated = gated
+        assert not (gated and monotone), "a monotone state needs no write gate"
+        self.gated, self.monotone = gated, monotone
         self.state_dim, self.width, self.hidden, self.K = state_dim, width, hidden, K
         self.embed = nn.Embedding(n_in, width)
         self.state_proj = nn.Linear(state_dim, width, bias=False)
@@ -263,10 +268,14 @@ class Tessera(nn.Module):
         return soft + self.alpha * (ste_sign(z) - soft)
 
     def init_state(self, B, N):
+        if self.monotone:
+            return -torch.ones(B, N, self.state_dim)
         return self.q(self.s0).expand(B, N, -1).contiguous()
 
     def update(self, z, s):
         """Turn rule outputs z into the next state of the same cells (current state s)."""
+        if self.monotone:
+            return torch.maximum(s, self.q(z)), None
         if not self.gated:
             return self.q(z), None
         g = ste_step(z[..., -1:])
