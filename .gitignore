@@ -1,7 +1,8 @@
-__pycache__/
-*.pyc
 # large baseline checkpoints are not needed to reproduce the figures
-checkpoints/*_nar.pt
+*.pyc
+__pycache__/
 checkpoints/*_ar.pt
+checkpoints/*_nar.pt
 checkpoints/*transformer*.pt
 checkpoints/maze_cnn.pt
+data_ext/

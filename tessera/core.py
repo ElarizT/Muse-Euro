@@ -161,6 +161,61 @@ class Pointer:
         return torch.minimum(lab, torch.minimum(fwd, rev))
 
 
+class RelGraph:
+    """Cells organised in GROUPS of typed relations, e.g. the rows, columns and boxes of a
+    Sudoku, or the constraints of any all-different / scheduling problem. A cell reads
+    itself and, for each relation type, the SUM over the other members of its group, which is
+    permutation-invariant within a group. Every cell belongs to exactly one group per type.
+
+    groups_by_type: list of LongTensors, one per relation type, of shape (n_groups, group_size)
+    holding cell indices.
+    """
+
+    def __init__(self, groups_by_type):
+        self.groups = list(groups_by_type)
+        self.K = 1 + len(self.groups)
+        self.N = int(max(int(g.max()) for g in self.groups)) + 1
+        self.cell_group = []
+        for g in self.groups:
+            cg = torch.full((self.N,), -1, dtype=torch.long)
+            for gi in range(g.shape[0]):
+                cg[g[gi]] = gi
+            assert (cg >= 0).all(), "every cell must belong to one group per relation type"
+            self.cell_group.append(cg)
+
+    def _agg(self, u):                                   # sums over the OTHER group members
+        return [u[:, g].sum(2)[:, cg] - u for g, cg in zip(self.groups, self.cell_group)]
+
+    def gather(self, u):
+        return torch.cat([u] + self._agg(u), dim=-1)
+
+    def gather_at(self, u, b, i):
+        aggs = self._agg(u)
+        return torch.cat([u[b, i]] + [a[b, i] for a in aggs], dim=-1)
+
+    def spread(self, changed):                           # cells sharing a group with a change
+        out = changed.clone()
+        for g, cg in zip(self.groups, self.cell_group):
+            out |= changed[:, g].any(-1)[:, cg]
+        return out
+
+    def min_neighbors(self, lab):
+        out = lab
+        for g, cg in zip(self.groups, self.cell_group):
+            out = torch.minimum(out, lab[:, g].min(-1).values[:, cg])
+        return out
+
+
+def sudoku_topology(n: int = 3) -> RelGraph:
+    """Rows, columns and boxes of an (n*n) x (n*n) Sudoku."""
+    S = n * n
+    idx = torch.arange(S * S).view(S, S)
+    rows = idx
+    cols = idx.t().contiguous()
+    boxes = idx.view(n, n, n, n).permute(0, 2, 1, 3).reshape(S, S)
+    return RelGraph([rows, cols, boxes])
+
+
 # --------------------------------------------------------------------------------------
 # The model
 # --------------------------------------------------------------------------------------

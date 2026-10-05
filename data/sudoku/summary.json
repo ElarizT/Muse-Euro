@@ -1,0 +1,37 @@
+{
+  "train": {
+    "n": 1000,
+    "mean_guesses": 148.846,
+    "no_guess": 0.0
+  },
+  "val": {
+    "n": 1000,
+    "mean_guesses": 143.099,
+    "no_guess": 0.0
+  },
+  "test_forum_hardest": {
+    "n": 5000,
+    "mean_guesses": 146.865,
+    "no_guess": 0.0
+  },
+  "test_forum_11plus": {
+    "n": 2000,
+    "mean_guesses": 177.476,
+    "no_guess": 0.0
+  },
+  "test_magictour1465": {
+    "n": 1465,
+    "mean_guesses": 51.870307167235495,
+    "no_guess": 0.0
+  },
+  "test_clue17": {
+    "n": 2000,
+    "mean_guesses": 5.7465,
+    "no_guess": 0.4415
+  },
+  "test_kaggle": {
+    "n": 2000,
+    "mean_guesses": 0.0,
+    "no_guess": 1.0
+  }
+}

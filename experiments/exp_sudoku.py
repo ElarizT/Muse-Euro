@@ -1,0 +1,313 @@
+"""Real-world benchmark: hard Sudoku (the community collections behind Sudoku-Extreme).
+
+Protocol (mirrors the HRM / TRM "1K training puzzles" regime): train on 1,000 puzzles from
+the enjoysudoku forum "hardest" list with validity-preserving augmentation; choose
+checkpoints on 1,000 *validation* puzzles from the same list; report exact solve rates on
+disjoint test sets (see experiments/sudoku_data.py).
+
+Models
+  tessera     Tessera-D on the Sudoku constraint graph (rows / columns / boxes as typed
+              groups; each cell reads the sum over the other members of its groups)
+  tf          transformer encoder with learned positions (the HRM / TRM backbone family,
+              without recursion), same data, augmentation and step budget
+
+Usage: python -m experiments.exp_sudoku --model tessera|tf [--steps N] [--threads T]
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import random
+import time
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+from experiments.common import CKPT, Logger, cosine_lr, harden_schedule, save_json, seed_all
+from experiments.sudoku_data import augment, is_valid, load
+from tessera.baselines import Block
+from tessera.core import Tessera, certified_answer, settle_dense, settle_reactive, sudoku_topology, unroll_loss
+
+TOPO = sudoku_topology()
+TEST_SETS = ["test_kaggle", "test_clue17", "test_magictour1465", "test_forum_hardest", "test_forum_11plus"]
+
+
+def make_tessera():
+    return Tessera(10, 9, TOPO.K, state_dim=32, width=96, hidden=256, quantize=True, gated=False)
+
+
+class SudokuTF(nn.Module):
+    """Encoder transformer over the 81 cells with learned position embeddings."""
+
+    def __init__(self, d=192, L=6, h=6, ff=576):
+        super().__init__()
+        self.embed = nn.Embedding(10, d)
+        self.pos = nn.Parameter(0.02 * torch.randn(81, d))
+        self.blocks = nn.ModuleList([Block(d, h, ff) for _ in range(L)])
+        self.ln = nn.LayerNorm(d)
+        self.head = nn.Linear(d, 9)
+
+    def forward(self, x):
+        z = self.embed(x) + self.pos
+        for blk in self.blocks:
+            z = blk(z)
+        return self.head(self.ln(z))
+
+    def n_params(self):
+        return sum(p.numel() for p in self.parameters())
+
+
+# --------------------------------------------------------------------------------------
+# Training
+# --------------------------------------------------------------------------------------
+
+def batches(x, y, B, gen):
+    while True:
+        idx = torch.randint(0, x.shape[0], (B,), generator=gen)
+        yield augment(x[idx], y[idx], gen)
+
+
+def train_tessera(steps, log, B=32, lr=1e-3, seed=0):
+    seed_all(seed)
+    gen = torch.Generator().manual_seed(seed)
+    x, y, _ = load("train")
+    xv, yv, _ = load("val")
+    model = make_tessera()
+    alpha = harden_schedule(steps)
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.0)
+    it_data = batches(x, y, B, gen)
+    best = (-1.0, None, -1)
+    t0 = time.time()
+    for it in range(steps):
+        for g in opt.param_groups:
+            g["lr"] = cosine_lr(it, steps, lr)
+        model.alpha = alpha(it)
+        xb, yb = next(it_data)
+        if model.alpha == 0.0:                           # solve first
+            T = random.randint(16, 40)
+            kw = dict(k_grad=min(T, 20), settle_w=0.0)
+        else:                                            # then settle (longer thinking)
+            T = random.randint(32, 96)
+            kw = dict(k_grad=20, sup_from=T - 10, settle_w=1.0)
+        loss, st = unroll_loss(model, model.embed(xb), TOPO, yb, T, **kw)
+        opt.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step()
+        if it % 250 == 0 or it == steps - 1:
+            model.eval()
+            v = eval_tessera(model, xv[:200], yv[:200], max_steps=96)
+            model.train()
+            log(f"it {it} loss {st['loss']:.4f} cell {st['cell_acc']:.3f} seq {st['seq_acc']:.3f} "
+                f"alpha {model.alpha:.2f} | val solved {v['solved']:.3f} cert {v['certified']:.3f} "
+                f"blank-cell acc {v['blank_acc']:.3f}  [{time.time() - t0:.0f}s]")
+            if model.alpha >= 1.0:
+                score = v["solved"] + 0.1 * v["blank_acc"]
+                if score >= best[0]:
+                    best = (score, {k: t.clone() for k, t in model.state_dict().items()}, it)
+    if best[1] is not None:
+        model.load_state_dict(best[1])
+        log(f"selected weights from it {best[2]} (val score {best[0]:.4f})")
+    return model
+
+
+def train_tf(steps, log, B=32, lr=3e-4, seed=0):
+    seed_all(seed)
+    gen = torch.Generator().manual_seed(seed)
+    x, y, _ = load("train")
+    xv, yv, _ = load("val")
+    model = SudokuTF()
+    opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
+    it_data = batches(x, y, B, gen)
+    best = (-1.0, None, -1)
+    t0 = time.time()
+    for it in range(steps):
+        for g in opt.param_groups:
+            g["lr"] = cosine_lr(it, steps, lr)
+        xb, yb = next(it_data)
+        logits = model(xb)
+        loss = F.cross_entropy(logits.reshape(-1, 9), yb.reshape(-1))
+        opt.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)
+        opt.step()
+        if it % 250 == 0 or it == steps - 1:
+            model.eval()
+            v = eval_tf(model, xv[:200], yv[:200])
+            model.train()
+            log(f"it {it} loss {loss.item():.4f} | val solved {v['solved']:.3f} blank-cell acc "
+                f"{v['blank_acc']:.3f}  [{time.time() - t0:.0f}s]")
+            if it >= steps // 2:
+                score = v["solved"] + 0.1 * v["blank_acc"]
+                if score >= best[0]:
+                    best = (score, {k: t.clone() for k, t in model.state_dict().items()}, it)
+    if best[1] is not None:
+        model.load_state_dict(best[1])
+        log(f"selected weights from it {best[2]} (val score {best[0]:.4f})")
+    return model
+
+
+# --------------------------------------------------------------------------------------
+# Evaluation
+# --------------------------------------------------------------------------------------
+
+def _finish(pred, x):
+    """Givens are copied from the puzzle (the readout is not asked to re-predict them)."""
+    return torch.where(x > 0, x - 1, pred)
+
+
+@torch.no_grad()
+def eval_tessera(model, x, y, max_steps=128, reactive=False, batch=200):
+    solved, cert, blank, steps, upd = [], [], [], [], []
+    for i in range(0, x.shape[0], batch):
+        xb, yb = x[i:i + batch], y[i:i + batch]
+        e = model.embed(xb)
+        r = settle_reactive(model, e, TOPO, max_steps) if reactive else settle_dense(model, e, TOPO, max_steps)
+        pred, c = certified_answer(model, e, TOPO, r)
+        pred = _finish(pred, xb)
+        solved.append((pred == yb).all(-1).float())
+        cert.append(c.float())
+        m = xb == 0
+        blank.append(((pred == yb) & m).sum(-1).float() / m.sum(-1).clamp(min=1))
+        steps.append(r.steps.float())
+        upd.append(r.updates.float() / 81)
+    cat = torch.cat
+    s, c = cat(solved), cat(cert)
+    return dict(solved=s.mean().item(), certified=c.mean().item(), blank_acc=cat(blank).mean().item(),
+                solved_given_certified=(s[c > 0].mean().item() if (c > 0).any() else None),
+                steps_mean=cat(steps).mean().item(), updates_per_cell=cat(upd).mean().item())
+
+
+@torch.no_grad()
+def eval_tf(model, x, y, batch=200):
+    solved, blank = [], []
+    for i in range(0, x.shape[0], batch):
+        xb, yb = x[i:i + batch], y[i:i + batch]
+        pred = _finish(model(xb).argmax(-1), xb)
+        solved.append((pred == yb).all(-1).float())
+        m = xb == 0
+        blank.append(((pred == yb) & m).sum(-1).float() / m.sum(-1).clamp(min=1))
+    return dict(solved=torch.cat(solved).mean().item(), blank_acc=torch.cat(blank).mean().item())
+
+
+@torch.no_grad()
+def search(predict, x, max_nodes=64, top_k=3):
+    """Reconsideration: depth-first search over the model's own uncertainty.
+
+    predict(xb) -> (pred digits 0..8, probs (B,81,9)) for a batch of (partially clamped)
+    puzzles. A node is a puzzle with some cells clamped to guessed digits. Settle it; if the
+    answer satisfies every constraint, done. Otherwise branch on the blank cell whose
+    readout is least confident, trying its top-k digits (most likely first). All open puzzles
+    advance one node per round, batched together. Returns (solved, nodes used).
+    """
+    B = x.shape[0]
+    stacks = [[x[b].clone()] for b in range(B)]
+    done = torch.zeros(B, dtype=torch.bool)
+    answer = torch.zeros(B, 81, dtype=torch.long)
+    nodes = torch.zeros(B, dtype=torch.long)
+    while True:
+        live = [b for b in range(B) if not done[b] and stacks[b] and nodes[b] < max_nodes]
+        if not live:
+            break
+        xb = torch.stack([stacks[b].pop() for b in live])
+        pred, probs = predict(xb)
+        pred = _finish(pred, xb)
+        ok = is_valid(pred, xb)
+        for j, b in enumerate(live):
+            nodes[b] += 1
+            if ok[j]:
+                done[b] = True
+                answer[b] = pred[j]
+                continue
+            conf = probs[j].max(-1).values.masked_fill(xb[j] > 0, 2.0)
+            cell = int(conf.argmin())
+            if conf[cell] > 1.5:
+                continue                                        # nothing left to branch on
+            cands = probs[j, cell].topk(top_k).indices.tolist()
+            for d in reversed(cands):                           # most likely is popped first
+                child = xb[j].clone()
+                child[cell] = d + 1
+                stacks[b].append(child)
+    return done, answer, nodes
+
+
+def tessera_predictor(model, max_steps=96):
+    @torch.no_grad()
+    def predict(xb):
+        e = model.embed(xb)
+        r = settle_dense(model, e, TOPO, max_steps)
+        probs = model.readout(e, r.state).softmax(-1)
+        return probs.argmax(-1), probs
+    return predict
+
+
+def tf_predictor(model):
+    @torch.no_grad()
+    def predict(xb):
+        probs = model(xb).softmax(-1)
+        return probs.argmax(-1), probs
+    return predict
+
+
+def eval_search(predict, x, y, max_nodes, batch=100):
+    solved, nodes = [], []
+    for i in range(0, x.shape[0], batch):
+        done, ans, n = search(predict, x[i:i + batch], max_nodes=max_nodes)
+        solved.append(done & (ans == y[i:i + batch]).all(-1))
+        nodes.append(n.float())
+    s, n = torch.cat(solved).float(), torch.cat(nodes)
+    return dict(solved=s.mean().item(), nodes_mean=n.mean().item(),
+                nodes_mean_solved=(n[s > 0].mean().item() if (s > 0).any() else None))
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", default="tessera", choices=["tessera", "tf"])
+    ap.add_argument("--steps", type=int, default=4000)
+    ap.add_argument("--threads", type=int, default=4)
+    ap.add_argument("--eval_only", action="store_true")
+    ap.add_argument("--test_n", type=int, default=1000, help="puzzles per test set (search uses fewer)")
+    ap.add_argument("--search_n", type=int, default=200)
+    ap.add_argument("--max_nodes", type=int, default=64)
+    args = ap.parse_args()
+    torch.set_num_threads(args.threads)
+    log = Logger(f"sudoku_{args.model}")
+    ck = f"{CKPT}/sudoku_{args.model}.pt"
+    if args.model == "tessera":
+        model = make_tessera()
+        if args.eval_only:
+            model.load_state_dict(torch.load(ck))
+        else:
+            model = train_tessera(args.steps, log)
+            torch.save(model.state_dict(), ck)
+    else:
+        model = SudokuTF()
+        if args.eval_only:
+            model.load_state_dict(torch.load(ck))
+        else:
+            model = train_tf(args.steps, log)
+            torch.save(model.state_dict(), ck)
+    model.eval()
+    res = {"params": model.n_params(), "test": {}, "search": {}}
+    for name in TEST_SETS:
+        x, y, g = load(name)
+        x, y = x[:args.test_n], y[:args.test_n]
+        r = eval_tessera(model, x, y, reactive=True) if args.model == "tessera" else eval_tf(model, x, y)
+        r["n"] = int(x.shape[0])
+        res["test"][name] = r
+        log(name, {k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
+    predict = tessera_predictor(model) if args.model == "tessera" else tf_predictor(model)
+    for name in TEST_SETS:
+        x, y, g = load(name)
+        x, y, g = x[:args.search_n], y[:args.search_n], g[:args.search_n]
+        r = eval_search(predict, x, y, max_nodes=args.max_nodes)
+        r["n"] = int(x.shape[0])
+        r["classical_dfs_guesses_mean"] = g.float().mean().item()
+        res["search"][name] = r
+        log("search", name, {k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
+    save_json(f"sudoku_{args.model}.json", res)
+
+
+if __name__ == "__main__":
+    main()
