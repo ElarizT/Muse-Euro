@@ -7,11 +7,12 @@ context. NOTE: classic "PTB-char" results use Mikolov's own character files; our
 from the word-level files (same text, '<unk>' spelled out), so absolute numbers are close to
 but not identical with that literature. All models here are scored identically.
 
-Models (comparable parameter counts, the SAME wall-clock training budget on this CPU):
-  gpt          causal transformer (RoPE, pre-LN), 4 layers
-  tessera-c    Tessera-LM, continuous states: one shared rule iterated T times; each
+Models (matched FLOPs per character - 7.4M for the transformer, 8.4M for Tessera - and the
+SAME wall-clock training budget, run side by side with one CPU thread each):
+  gpt          causal transformer (RoPE, pre-LN), 4 layers, d=256 (3.2M parameters)
+  tessera-c    Tessera-LM, continuous states: one shared rule iterated T=4 times; each
                character cell reads its 4 most recent cells (incl. itself) plus one causal
-               content-addressed link (attention over earlier cells)
+               content-addressed link (attention over earlier cells) (1.1M parameters)
   tessera-d    the same, discrete states (continuous -> discrete curriculum)
   tessera-loc  ablation: local window only, no links
 
@@ -77,7 +78,7 @@ class CausalLinkAttention(nn.Module):
 
 
 class TesseraLM(nn.Module):
-    def __init__(self, vocab, D=192, w=192, hidden=640, window=4, T=6, links=True, quantize=False):
+    def __init__(self, vocab, D=192, w=192, hidden=448, window=4, T=4, links=True, quantize=False):
         super().__init__()
         self.D, self.w, self.window, self.T, self.links = D, w, window, T, links
         self.quantize, self.alpha = quantize, 1.0

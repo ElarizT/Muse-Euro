@@ -130,6 +130,6 @@ were compared on their per-cell error rate over 20,000 *in-distribution* problem
 This is a **new architecture with a working core**, validated on algorithmic reasoning
 tasks where LLMs are known to be weak. It is **not yet a language model**. Whether
 "masked settling" can match autoregressive pretraining on open text is the central open
-question. [`docs/TESSERA.md` §9–10](docs/TESSERA.md#9-from-proof-of-concept-to-a-general-model)
+question. [`docs/TESSERA.md` §10–11](docs/TESSERA.md#10-from-proof-of-concept-to-a-general-model)
 lays out the staged plan, the predictions that would falsify the approach, and the known
 limitations.

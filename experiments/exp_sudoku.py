@@ -200,8 +200,9 @@ def search(predict, x, max_nodes=64, top_k=3):
     puzzles. A node is a puzzle with some cells clamped to guessed digits. Its priority is the
     model's log-probability of the guesses made so far. Settle the best open node; if its
     answer satisfies every row/column/box constraint (the verifier), done. Otherwise branch on
-    the least confident blank cell, trying its top-k digits. All unsolved puzzles advance one
-    node per round, batched together. Returns (solved, answer, nodes used).
+    the least confident blank cell, trying its top-k digits among those the rules still allow
+    (a node with a blank cell that has no legal digit is dropped). All unsolved puzzles
+    advance one node per round, batched together. Returns (solved, answer, nodes used).
     """
     import heapq
     B = x.shape[0]
@@ -225,17 +226,32 @@ def search(predict, x, max_nodes=64, top_k=3):
                 done[b] = True
                 answer[b] = pred[j]
                 continue
+            legal = legal_digits(xb[j])                          # (81, 9): rules only
+            if ((xb[j] == 0) & ~legal.any(-1)).any():
+                continue                                        # a blank cell has no legal digit
             conf = probs[j].max(-1).values.masked_fill(xb[j] > 0, 2.0)
             cell = int(conf.argmin())
             if conf[cell] > 1.5:
                 continue                                        # nothing left to branch on
-            top = probs[j, cell].topk(top_k)
+            pc = probs[j, cell] * legal[cell]
+            top = pc.topk(min(top_k, int(legal[cell].sum())))
             for pr, d in zip(top.values.tolist(), top.indices.tolist()):
                 child = xb[j].clone()
                 child[cell] = d + 1
                 heapq.heappush(heaps[b], (popped[j][0] - math.log(max(pr, 1e-9)), tick, child))
                 tick += 1
     return done, answer, nodes
+
+
+PEERS = torch.tensor([[q for q in range(81) if q != c and (q // 9 == c // 9 or q % 9 == c % 9 or
+                        (q // 27 == c // 27 and q % 9 // 3 == c % 9 // 3))] for c in range(81)])   # (81, 20)
+
+
+def legal_digits(xb):
+    """(81,) puzzle with 0 = blank -> (81, 9) bool: digit d+1 does not already appear among
+    the cell's 20 peers (the verifier's rules applied to givens and clamped guesses)."""
+    seen = F.one_hot(xb[PEERS], 10)[..., 1:].any(1)     # (81, 9)
+    return ~seen
 
 
 def tessera_predictor(model, max_steps=96):
