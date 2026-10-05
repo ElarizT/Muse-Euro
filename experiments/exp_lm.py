@@ -156,7 +156,9 @@ def bpc(m, data, ctx=CTX, stride=128, max_chars=None, batch=16):
     return nll / n / math.log(2)
 
 
-def train(model_name, minutes, log, B=32, lr=None, seed=0):
+def train(model_name, minutes, log, B=32, lr=None, seed=0, resume=None):
+    """`resume`: training-state file written at every validation; a restarted run keeps its
+    calibrated step budget and continues exactly where it stopped."""
     seed_all(seed)
     enc, chars = load_ptb()
     tr = enc["train"]
@@ -181,12 +183,21 @@ def train(model_name, minutes, log, B=32, lr=None, seed=0):
         loss.backward()
     per_step = (time.time() - t) / 6
     steps = max(50, int(minutes * 60 / per_step * 0.92))
-    log(f"{model_name}: {m.n_params() / 1e6:.2f}M params, {per_step:.2f}s/step -> {steps} steps")
     opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=0.1, betas=(0.9, 0.95))
-    alpha = harden_schedule(steps) if model_name == "tessera-d" else None
     best = (1e9, None, -1)
+    start = 0
+    if resume and os.path.exists(resume):
+        ck = torch.load(resume, weights_only=False)
+        m.load_state_dict(ck["model"])
+        opt.load_state_dict(ck["opt"])
+        gen.set_state(ck["gen"])
+        best, start, steps, per_step = ck["best"], ck["it"] + 1, ck["steps"], ck["per_step"]
+        log(f"resumed at it {start} of {steps}")
+    else:
+        log(f"{model_name}: {m.n_params() / 1e6:.2f}M params, {per_step:.2f}s/step -> {steps} steps")
+    alpha = harden_schedule(steps) if model_name == "tessera-d" else None
     t0 = time.time()
-    for it in range(steps):
+    for it in range(start, steps):
         for g in opt.param_groups:
             g["lr"] = cosine_lr(it, steps, lr, warmup=100)
         if alpha is not None:
@@ -204,6 +215,10 @@ def train(model_name, minutes, log, B=32, lr=None, seed=0):
             ready = alpha is None or m.alpha >= 1.0
             if ready and v <= best[0]:
                 best = (v, {k: t.clone() for k, t in m.state_dict().items()}, it)
+            if resume:
+                torch.save(dict(model=m.state_dict(), opt=opt.state_dict(), gen=gen.get_state(), best=best,
+                                it=it, steps=steps, per_step=per_step), resume + ".tmp")
+                os.replace(resume + ".tmp", resume)
     if best[1] is not None:
         m.load_state_dict(best[1])
         log(f"selected weights from it {best[2]} (valid {best[0]:.3f} bpc)")
@@ -225,8 +240,10 @@ def main():
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
     log = Logger(f"lm_{args.model}")
-    m, enc, steps, per_step = train(args.model, args.minutes, log)
+    resume = f"{CKPT}/resume_lm_{args.model}.pt"
+    m, enc, steps, per_step = train(args.model, args.minutes, log, resume=resume)
     torch.save(m.state_dict(), f"{CKPT}/lm_{args.model}.pt")
+    os.remove(resume)
     res = dict(model=args.model, params=m.n_params(), train_minutes=args.minutes, steps=steps,
                sec_per_step=per_step, flops_per_char=flops_per_char(m),
                valid_bpc=bpc(m, enc["valid"]), test_bpc=bpc(m, enc["test"]))

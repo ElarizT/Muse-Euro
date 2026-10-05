@@ -28,6 +28,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import time
 
 import numpy as np
@@ -359,7 +360,9 @@ def evaluate(m, alg, d, kind, batch=8, max_steps=None, t_mult=1.0):
 
 
 def train(alg, kind, steps, log, B=32, lr=1e-3, seed=0, eval_every=250, k_grad=24, settle_w=1.0,
-          write_w=0.0):
+          write_w=0.0, resume=None):
+    """`resume`: path of a training-state file, written at every evaluation and reloaded on
+    restart, so a killed run continues exactly where it stopped (same data stream)."""
     seed_all(seed)
     pools = {n: clrs_data.load(alg, f"train{n}") for n in clrs_data.TRAIN_SIZES}
     val = clrs_data.load(alg, "val")
@@ -371,8 +374,17 @@ def train(alg, kind, steps, log, B=32, lr=1e-3, seed=0, eval_every=250, k_grad=2
     sizes = clrs_data.TRAIN_SIZES
     best = (-1.0, None, -1)
     t0 = time.time()
-    log(f"{alg} / {kind}: {m.n_params()} params")
-    for it in range(steps):
+    start = 0
+    if resume and os.path.exists(resume):
+        ck = torch.load(resume)
+        m.load_state_dict(ck["model"])
+        opt.load_state_dict(ck["opt"])
+        gen.set_state(ck["gen"])
+        best, start = ck["best"], ck["it"] + 1
+        log(f"resumed at it {start}")
+    else:
+        log(f"{alg} / {kind}: {m.n_params()} params")
+    for it in range(start, steps):
         for g in opt.param_groups:
             g["lr"] = cosine_lr(it, steps, lr, warmup=100)
         n = sizes[int(torch.randint(len(sizes), (1,), generator=gen))]
@@ -424,6 +436,10 @@ def train(alg, kind, steps, log, B=32, lr=1e-3, seed=0, eval_every=250, k_grad=2
             sel = v["score"] + (0.5 * v["certified"] if settling else 0.0)
             if ready and sel >= best[0]:
                 best = (sel, {k: t.clone() for k, t in m.state_dict().items()}, it)
+            if resume:
+                torch.save(dict(model=m.state_dict(), opt=opt.state_dict(), gen=gen.get_state(), best=best, it=it),
+                           resume + ".tmp")
+                os.replace(resume + ".tmp", resume)
     if best[1] is not None:
         m.load_state_dict(best[1])
         log(f"selected weights from it {best[2]} (selection score {best[0]:.4f})")
@@ -448,8 +464,10 @@ def main():
         m = make_model(args.alg, args.model)
         m.load_state_dict(torch.load(path))
     else:
-        m = train(args.alg, args.model, args.steps, log)
+        resume = f"{CKPT}/resume_clrs_{args.alg}_{args.model}.pt"
+        m = train(args.alg, args.model, args.steps, log, resume=resume)
         torch.save(m.state_dict(), path)
+        os.remove(resume)
     res = dict(alg=args.alg, model=args.model, params=m.n_params(), train_steps=args.steps,
                trained_on=args.ckpt_alg or args.alg)
     for split in ("val", "test", "test128"):

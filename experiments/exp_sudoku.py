@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import argparse
 import math
+import os
 import random
 import time
 
@@ -69,7 +70,9 @@ def batches(x, y, B, gen):
         yield augment(x[idx], y[idx], gen)
 
 
-def train_tessera(steps, log, B=32, lr=1e-3, seed=0, monotone=False):
+def train_tessera(steps, log, B=32, lr=1e-3, seed=0, monotone=False, resume=None):
+    """`resume`: training-state file written at every evaluation; a restarted run continues
+    exactly where it stopped."""
     seed_all(seed)
     gen = torch.Generator().manual_seed(seed)
     x, y, _ = load("train")
@@ -80,7 +83,16 @@ def train_tessera(steps, log, B=32, lr=1e-3, seed=0, monotone=False):
     it_data = batches(x, y, B, gen)
     best = (-1.0, None, -1)
     t0 = time.time()
-    for it in range(steps):
+    start = 0
+    if resume and os.path.exists(resume):
+        ck = torch.load(resume, weights_only=False)
+        model.load_state_dict(ck["model"])
+        opt.load_state_dict(ck["opt"])
+        gen.set_state(ck["gen"])
+        random.setstate(ck["py_random"])
+        best, start = ck["best"], ck["it"] + 1
+        log(f"resumed at it {start}")
+    for it in range(start, steps):
         for g in opt.param_groups:
             g["lr"] = cosine_lr(it, steps, lr)
         model.alpha = alpha(it)
@@ -107,6 +119,10 @@ def train_tessera(steps, log, B=32, lr=1e-3, seed=0, monotone=False):
                 score = v["solved"] + 0.1 * v["blank_acc"]
                 if score >= best[0]:
                     best = (score, {k: t.clone() for k, t in model.state_dict().items()}, it)
+            if resume:
+                torch.save(dict(model=model.state_dict(), opt=opt.state_dict(), gen=gen.get_state(),
+                                py_random=random.getstate(), best=best, it=it), resume + ".tmp")
+                os.replace(resume + ".tmp", resume)
     if best[1] is not None:
         model.load_state_dict(best[1])
         log(f"selected weights from it {best[2]} (val score {best[0]:.4f})")
@@ -301,8 +317,10 @@ def main():
         if args.eval_only:
             model.load_state_dict(torch.load(ck))
         else:
-            model = train_tessera(args.steps, log, monotone=args.model == "tessera-m")
+            resume = f"{CKPT}/resume_sudoku_{args.model}.pt"
+            model = train_tessera(args.steps, log, monotone=args.model == "tessera-m", resume=resume)
             torch.save(model.state_dict(), ck)
+            os.remove(resume)
     else:
         model = SudokuTF()
         if args.eval_only:
