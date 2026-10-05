@@ -142,6 +142,66 @@ class TesseraLM2(nn.Module):
         return sum(p.numel() for p in self.parameters())
 
 
+class Rule(nn.Module):
+    """One application of a Tessera-LM rule: link + causal depthwise window, then an MLP."""
+
+    def __init__(self, w=256, ff=1024, window=4, heads=4):
+        super().__init__()
+        self.window = window
+        self.ln1, self.ln2 = nn.LayerNorm(w), nn.LayerNorm(w)
+        self.link = CausalLinkAttention(w, heads)
+        self.local = nn.Conv1d(w, w, window, groups=w)
+        self.mlp = nn.Sequential(nn.Linear(w, ff), nn.GELU(), nn.Linear(ff, w))
+
+    def forward(self, s):
+        u = self.ln1(s)
+        loc = self.local(F.pad(u.transpose(1, 2), (self.window - 1, 0))).transpose(1, 2)
+        s = s + self.link(u) + loc
+        return s + self.mlp(self.ln2(s))
+
+
+class TesseraLM4(nn.Module):
+    """Settle in the middle: an unshared encoding step, ONE shared rule iterated T times, an
+    unshared decoding step. Trained with T ~ U{T_range} (mean T = 2, so 4 block applications per
+    byte on average, like the 4-layer transformer). At inference a byte can stop iterating when
+    its own state settles: ||s_t - s_t-1|| / ||s_t|| < eps."""
+
+    def __init__(self, vocab=VOCAB, w=256, ff=1024, window=4, heads=4, T=2, T_range=(1, 3), T_adapt=4):
+        super().__init__()
+        self.w, self.T, self.T_range, self.T_adapt = w, T, T_range, T_adapt
+        self.embed = nn.Embedding(vocab, w)
+        self.pre, self.core, self.post = (Rule(w, ff, window, heads) for _ in range(3))
+        self.lnr = nn.LayerNorm(w)
+        self.head = nn.Linear(w, vocab)
+
+    def forward(self, x, T=None):
+        s = self.pre(self.embed(x))
+        for _ in range(T or self.T):
+            s = self.core(s)
+        return self.head(self.lnr(self.post(s)))
+
+    def loss(self, x, y):
+        T = int(torch.randint(self.T_range[0], self.T_range[1] + 1, ())) if self.training else self.T
+        lg = self(x, T=T)
+        return F.cross_entropy(lg.reshape(-1, lg.shape[-1]), y.reshape(-1))
+
+    @torch.no_grad()
+    def adaptive(self, x, eps, T_max=None):
+        """Per-byte settling of the shared core; returns log-probs and core iterations per byte."""
+        s = self.pre(self.embed(x))
+        active = torch.ones(x.shape, dtype=torch.bool)
+        used = torch.zeros(x.shape)
+        for t in range(T_max or self.T_adapt):
+            new = self.core(s)
+            change = (new - s).norm(dim=-1) / new.norm(dim=-1).clamp_min(1e-6)
+            s = torch.where(active.unsqueeze(-1), new, s)
+            used += active.float()
+            active = active & (change >= eps)
+            if not active.any():
+                break
+        return F.log_softmax(self.head(self.lnr(self.post(s))), -1), used
+
+
 def make(name):
     if name == "gpt":
         return Transformer(VOCAB, VOCAB, d=256, L=4, h=4, ff=1024, causal=True, rope=True)
@@ -149,13 +209,15 @@ def make(name):
         return TesseraLM(VOCAB)
     if name == "tessera3":          # FLOP-matched to gpt: 4 applications of one gpt-sized block
         return TesseraLM2(T=4, deep=False, conv=True)
+    if name == "tessera4":          # settle in the middle (unshared encode / decode steps)
+        return TesseraLM4()
     if name == "tessera3-rand":     # same rule, trained at a random number of applications (2..6, mean 4)
         return TesseraLM2(T=6, deep=False, conv=True, T_range=(2, 6))
     return TesseraLM2(deep=(name == "tessera2"))
 
 
 def lm_loss(m, x, y):
-    if isinstance(m, TesseraLM2):
+    if isinstance(m, (TesseraLM2, TesseraLM4)):
         return m.loss(x, y)
     lg = m(x)
     return F.cross_entropy(lg.reshape(-1, VOCAB), y.reshape(-1))
@@ -163,6 +225,9 @@ def lm_loss(m, x, y):
 
 def flops_per_char(m, T=None):
     """Multiply-adds x2 per byte (weights + attention over CTX), excluding the embedding."""
+    if isinstance(m, TesseraLM4):
+        block = 2 * sum(p.numel() for n, p in m.core.named_parameters() if not n.startswith("ln")) + 4 * CTX * m.w
+        return (2 + (m.T if T is None else T)) * block + 2 * m.head.weight.numel()
     if isinstance(m, TesseraLM2):
         block = 2 * sum(p.numel() for n, p in m.named_parameters() if n.startswith(("link", "local", "mlp")))
         return (T or m.T) * (block + 4 * CTX * m.w) + 2 * m.head.weight.numel()
@@ -201,7 +266,7 @@ def bpc(m, data, max_chars=None, T=None):
     m.eval()
     tot, n = 0.0, 0
     for x, y, lo in windows(data, max_chars=max_chars):
-        lg = m(x, T=T) if isinstance(m, TesseraLM2) else m(x)
+        lg = m(x, T=T) if isinstance(m, (TesseraLM2, TesseraLM4)) else m(x)
         a, b, _ = score(F.log_softmax(lg, -1), y, lo)
         tot, n = tot + a, n + b
     m.train()
@@ -247,7 +312,7 @@ def generate(m, prompt: bytes, n=400, temp=0.7, seed=0):
 # Training
 # --------------------------------------------------------------------------------------
 
-def train(name, minutes, log, data, B=32, seed=0, resume=None, eval_chars=250_000):
+def train(name, minutes, log, data, B=32, seed=0, resume=None, eval_chars=250_000, fixed_steps=None):
     seed_all(seed)
     tr = data["train"]
     m = make(name)
@@ -268,7 +333,7 @@ def train(name, minutes, log, data, B=32, seed=0, resume=None, eval_chars=250_00
         opt.zero_grad()
         lm_loss(m, x, y).backward()
     per_step = (time.time() - t) / 6
-    steps = max(50, int(minutes * 60 / per_step * 0.92))
+    steps = fixed_steps or max(50, int(minutes * 60 / per_step * 0.92))
     opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=0.1, betas=(0.9, 0.95))
     best, start = (1e9, None, -1), 0
     if resume and os.path.exists(resume):
@@ -309,12 +374,15 @@ def train(name, minutes, log, data, B=32, seed=0, resume=None, eval_chars=250_00
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True, choices=["gpt", "tessera1", "tessera2", "tessera2-final", "tessera3", "tessera3-rand"])
+    ap.add_argument("--model", required=True, choices=["gpt", "tessera1", "tessera2", "tessera2-final", "tessera3", "tessera3-rand",
+                                                  "tessera4"])
     ap.add_argument("--minutes", type=float, default=30)
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--tag", default="")
     ap.add_argument("--test_chars", type=int, default=1_000_000)
     ap.add_argument("--eval_only", action="store_true")
+    ap.add_argument("--steps", type=int, default=None, help="train for exactly this many steps "
+                    "(instead of calibrating them to --minutes)")
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
     name = f"lm2_{args.model}{args.tag}"
@@ -326,7 +394,7 @@ def main():
         res = dict(model=args.model)
     else:
         resume = f"{CKPT}/resume_{name}.pt"
-        m, steps, per_step = train(args.model, args.minutes, log, data, resume=resume)
+        m, steps, per_step = train(args.model, args.minutes, log, data, resume=resume, fixed_steps=args.steps)
         torch.save(m.state_dict(), f"{CKPT}/{name}.pt")
         os.remove(resume)
         res = dict(model=args.model, params=sum(p.numel() for p in m.parameters()), train_minutes=args.minutes,
@@ -343,6 +411,13 @@ def main():
                                       extra=2 if m.T_range or not m.deep else 0)
         res["fixed_T"], res["adaptive"] = fixed, adapt
         res["flops_per_iteration"] = flops_per_char(m, T=1) - 2 * m.head.weight.numel()
+        log(f"fixed T: {fixed}")
+        log(f"adaptive: {adapt}")
+    if isinstance(m, TesseraLM4):    # adaptive: core iterations per byte, halting on the core state settling
+        fixed, adapt = adaptive_curve(m, data["test"], 200_000, [0.5, 0.3, 0.2, 0.1, 0.05, 0.02, 0.01], extra=3)
+        res["fixed_T"], res["adaptive"] = fixed, adapt
+        res["flops_per_iteration"] = flops_per_char(m, T=1) - flops_per_char(m, T=0)
+        res["flops_fixed_part"] = flops_per_char(m, T=0)
         log(f"fixed T: {fixed}")
         log(f"adaptive: {adapt}")
     save_json(f"{name}.json", res)

@@ -250,18 +250,22 @@ LM2_RUNS = [  # (results tag, label, colour)
     ("tessera2", "Tessera-LM v2, deep supervision (T=6)", S4), ("tessera2-final", "Tessera-LM v2, final-only (T=6)", S3),
     ("gpt_long", "Transformer (4 layers)", S2), ("tessera3_long", "Tessera-LM v3, FLOP-matched (T=4)", S1),
     ("tessera3-rand_long", "Tessera-LM v3, random depth 2-6", S3),
+    ("tessera4_long", "Tessera-LM v4, settle in the middle", S4),
 ]
+REF_T = {"tessera3_long": 4, "tessera4_long": 2}   # each model's own (FLOP-matched) depth; others: 6
 
 
 def lm2_curve(tag):
     p = os.path.join(RES, f"lm2_{tag}.log")
     if not os.path.exists(p):
         return None
-    pts = []
+    pts, offset = [], 0.0
     for line in open(p):
+        if line.startswith("resumed at it"):     # a restarted run: its clock restarts at the last evaluation
+            offset = pts[-1][0] if pts else 0.0
         mt = re.search(r"valid\(250k\) ([\d.]+) bpc\s+\[(\d+)s\]", line)
         if mt:
-            pts.append((int(mt.group(2)) / 60, float(mt.group(1))))
+            pts.append((offset + int(mt.group(2)) / 60, float(mt.group(1))))
     return pts
 
 
@@ -275,7 +279,7 @@ def lm2_table(long):
     for t, name, r in rows:
         ad = ""
         if r.get("adaptive"):
-            full = r["fixed_T"][(4 if t == "tessera3_long" else 6) - 1]["bpc"]   # the model's own depth
+            full = r["fixed_T"][REF_T.get(t, 6) - 1]["bpc"]   # at the model's own depth
             ok = [a for a in r["adaptive"] if a["bpc"] <= full + 0.01]
             a = min(ok, key=lambda a: a["iters"]) if ok else r["adaptive"][-1]
             ad = f"{a['bpc']:.3f} BPC at {a['iters']:.2f} rule applications (eps {a['eps']})"
