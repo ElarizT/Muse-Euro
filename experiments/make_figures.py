@@ -314,19 +314,19 @@ def maze_accuracy():
     ax.axvspan(20, 13 * 13, color=BAND, zorder=0)
     ax.text(60, 50, "trained on\n≤ 13×13", color=MUTED, fontsize=9, ha="center", va="center")
     x, y = xs_ys(t["eval"])
-    line(ax, x, y, S1, f"Tessera-2D (discrete, {t['params'] / 1e3:.0f}K params)", "Tessera", dy=6)
+    line(ax, x, y, S1, f"Tessera-D (discrete, {t['params'] / 1e3:.0f}K params)", "Tessera-D", dy=8)
     if cnn:
         x, y = xs_ys(cnn["eval"])
-        line(ax, x, y, S2, f"20-layer CNN ({cnn['params'] / 1e3:.0f}K params)", "CNN", dy=-6)
+        line(ax, x, y, S2, f"20-layer CNN ({cnn['params'] / 1e3:.0f}K params)", "CNN", dy=10)
     if c:
         x, y = xs_ys(c["eval"])
-        line(ax, x, y, S4, "Tessera-2D, continuous state (ablation)", "Continuous", dy=-6)
+        line(ax, x, y, S4, "Tessera-C (continuous state)", "Tessera-C", dy=-10)
     ax.set_xscale("log")
     ax.set_ylim(-3, 103)
     ax.set_xlabel("maze size in grid cells (log scale)")
     ax.set_ylabel("mazes solved exactly (%)")
     ax.set_title("Mazes: mark the unique start→goal path")
-    ax.legend(loc="lower left", fontsize=8.5, bbox_to_anchor=(0.0, 0.08))
+    ax.legend(loc="center right", fontsize=8.5, bbox_to_anchor=(1.0, 0.45))
     finish(fig, "maze_accuracy.png")
 
 

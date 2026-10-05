@@ -151,9 +151,9 @@ def maze():
                      pct(get(cnn, "eval", k, "acc")), f"{v['steps_mean']:.0f}", f"{v['deadend_steps_mean']:.0f}",
                      f"{v['updates_per_cell']:.2f}", f"{v['dense_updates_per_cell']:.0f}"])
     md = ["**M1. Mazes (trained on ≤ 13×13 grids)**\n",
-          table(["grid", f"Tessera ({t['params'] / 1e3:.0f}K)", "certified",
-                 f"continuous twin ({(c or {}).get('params', 0) / 1e3:.0f}K)",
-                 f"20-layer CNN ({(cnn or {}).get('params', 0) / 1e3:.0f}K)", "Tessera steps",
+          table(["grid", f"Tessera-D ({t['params'] / 1e3:.0f}K)", "certified",
+                 f"Tessera-C, continuous twin ({(c or {}).get('params', 0) / 1e3:.0f}K)",
+                 f"20-layer CNN ({(cnn or {}).get('params', 0) / 1e3:.0f}K)", "Tessera-D steps",
                  "dead-end-filling steps", "ripple updates / cell", "dense updates / cell"], rows)]
     return "\n".join(md)
 

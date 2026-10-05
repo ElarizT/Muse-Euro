@@ -617,13 +617,15 @@ must be right. Training uses grids of at most 13×13. The model is the same Tess
 architecture on a 3×3 grid topology, with 42K parameters, trained with the
 continuous-to-discrete curriculum and solve-then-settle (§6.3).
 
+![maze accuracy](../results/figures/maze_accuracy.png)
+
 ![maze settling](../results/figures/maze_settling.png)
 
 | grid (cells) | 9×9 | 13×13 | 17×17 | 25×25 | 33×33 | 49×49 | 65×65 |
 |---|---|---|---|---|---|---|---|
 | **Tessera-D** (42K) | 100% | 100% | 100% | 100% | 100% | 100% | **100%** |
 | certified | 100% | 100% | 100% | 100% | 100% | 96% | 88% |
-| Tessera-C (continuous twin) | ⟨MC9⟩ | ⟨MC13⟩ | ⟨MC17⟩ | ⟨MC25⟩ | ⟨MC33⟩ | — | — |
+| Tessera-C (continuous twin) | 100% | 100% | 100% | 98.4% | 98.4% | — | — |
 | 20-layer CNN (416K) | 100% | 93% | 19% | 0% | 0% | 0% | 0% |
 | Tessera-D settling steps (mean) | 19 | 36 | 56 | 108 | 174 | 454 | 1,018 |
 | dead-end-filling steps (reference clock) | 12 | 28 | 47 | 95 | 157 | 329 | 545 |
@@ -632,6 +634,9 @@ continuous-to-discrete curriculum and solve-then-settle (§6.3).
 * **Every maze up to 65×65 is solved exactly**, 25× the training area, by a 42K-parameter
   rule. The fixed-depth CNN has 10× more parameters but is bounded by its receptive field.
   It degrades just past its training sizes and solves nothing from 25×25 on.
+* **The continuous twin is close but not perfect here.** It solves 98.4% at 25×25 and 33×33
+  (evaluated up to 33×33 only), and its tolerance-based stopping triggers in 89–98% of
+  runs. The discrete model is exact at every size.
 * **The model seems to have found dead-end filling.** Settling time tracks the classical
   dead-end-filling clock (1.1–1.9× it), and the frames above show dead ends being ruled
   out from their tips inward until only the path remains.
@@ -646,8 +651,9 @@ continuous-to-discrete curriculum and solve-then-settle (§6.3).
 
 Established, at small scale:
 1. A ~50K-parameter rule that *settles* learns algorithms from small instances and runs
-   them on instances 100–1,000× larger. Transformers with 15–25× more parameters, trained
-   on the same data the way LLMs are trained, fail just outside their training range.
+   them on instances 25–1,000× larger: 1,000× the digits, 64–256× the statements, 25× the
+   maze area. Transformers with 15–25× more parameters, trained on the same data the way
+   LLMs are trained, fail just outside their training range.
 2. Thinking time adapts to the information that must flow: carry chains, reference
    depth.
 3. In discrete mode, settling is exactly certifiable and exactly event-driven: about 4
