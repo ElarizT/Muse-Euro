@@ -1,0 +1,2 @@
+topological_sort / mpnn: 156026 params  [2s]
+it 0 loss 5.5551 alpha 1.00 | val score 0.0507  [2s]  [4s]

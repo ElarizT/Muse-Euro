@@ -1,0 +1,5 @@
+bridges / mpnn: 131705 params  [1s]
+it 0 loss 0.6472 alpha 1.00 | val score 0.0000  [12s]  [13s]
+it 250 loss 0.4382 alpha 1.00 | val score 0.9751  [331s]  [333s]
+it 500 loss 0.3537 alpha 1.00 | val score 0.9755  [554s]  [556s]
+it 750 loss 0.3424 alpha 1.00 | val score 0.9708  [786s]  [787s]
