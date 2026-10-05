@@ -1,2 +1,4 @@
 mst_kruskal / mpnn: 131705 params  [1s]
 it 0 loss 0.6254 alpha 1.00 | val score 0.0000  [6s]  [7s]
+it 250 loss 0.0704 alpha 1.00 | val score 0.9449  [234s]  [236s]
+it 500 loss 0.0286 alpha 1.00 | val score 0.9914  [488s]  [490s]
