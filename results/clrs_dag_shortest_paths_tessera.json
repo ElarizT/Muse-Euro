@@ -1,0 +1,34 @@
+{
+  "alg": "dag_shortest_paths",
+  "model": "tessera",
+  "params": 131705,
+  "train_steps": 3000,
+  "trained_on": "dag_shortest_paths",
+  "val": {
+    "pi": 0.965576171875,
+    "score": 0.965576171875,
+    "certified": 1.0,
+    "steps_mean": 8.671875,
+    "steps_max": 12,
+    "ripple_updates_per_node": 8.22412109375,
+    "eval_seconds": 0.7801737785339355
+  },
+  "test": {
+    "pi": 0.88720703125,
+    "score": 0.88720703125,
+    "certified": 1.0,
+    "steps_mean": 10.59375,
+    "steps_max": 25,
+    "ripple_updates_per_node": 10.083984375,
+    "eval_seconds": 1.5345399379730225
+  },
+  "test128": {
+    "pi": 0.829345703125,
+    "score": 0.829345703125,
+    "certified": 1.0,
+    "steps_mean": 10.90625,
+    "steps_max": 13,
+    "ripple_updates_per_node": 10.5126953125,
+    "eval_seconds": 12.051883220672607
+  }
+}
