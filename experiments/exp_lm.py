@@ -170,14 +170,15 @@ def train(model_name, minutes, log, B=32, lr=None, seed=0):
         y = torch.stack([tr[i + 1:i + CTX + 1] for i in ix])
         return x, y
 
-    # calibrate: how many steps fit in the time budget?
-    t = time.time()
-    for _ in range(3):
+    # calibrate: how many steps fit in the time budget? (2 warm-up steps, then 6 timed)
+    for k in range(8):
+        if k == 2:
+            t = time.time()
         x, y = batch()
         loss = F.cross_entropy(logits_of(m, x).reshape(-1, len(chars)), y.reshape(-1))
         opt.zero_grad()
         loss.backward()
-    per_step = (time.time() - t) / 3
+    per_step = (time.time() - t) / 6
     steps = max(50, int(minutes * 60 / per_step * 0.92))
     log(f"{model_name}: {m.n_params() / 1e6:.2f}M params, {per_step:.2f}s/step -> {steps} steps")
     opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=0.1, betas=(0.9, 0.95))
