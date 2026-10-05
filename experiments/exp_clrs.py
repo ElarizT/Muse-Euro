@@ -1,6 +1,7 @@
 """Real-world benchmark: CLRS-30 graph algorithms (Velickovic et al., 2022), no hints,
 out-of-distribution size generalisation: train on graphs with <= 16 nodes, test on the
-official CLRS-30 test set (64 nodes; regenerated bit-for-bit, see experiments/clrs_data.py)
+official CLRS-30 test split (64 nodes; regenerated from the official generator and seed,
+see experiments/clrs_data.py)
 and on 128-node graphs. Training data follow the official training script (sizes 4-16,
 edge probability varied, random node positions).
 

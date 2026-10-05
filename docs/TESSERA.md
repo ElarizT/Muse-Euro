@@ -708,7 +708,7 @@ are in [`results/BENCHMARKS.md`](../results/BENCHMARKS.md).*
 
 | Benchmark | Claim it probes | Data |
 |---|---|---|
-| **CLRS-30** graph algorithms (DeepMind) | Learned algorithms generalize out of distribution, *without being told how long to run* | Official sampler; official 64-node test set, regenerated bit for bit |
+| **CLRS-30** graph algorithms (DeepMind) | Learned algorithms generalize out of distribution, *without being told how long to run* | Official sampler; official 64-node test split, regenerated from the official generator and seed |
 | **Sudoku**, tdoku collections (the sources of Sudoku-Extreme) | Hard constraint reasoning from 1,000 examples | Forum-hardest, Magictour, 17-clue and Kaggle collections |
 | **Penn Treebank**, character level | Can a settling model model language at all, at equal compute? | Mikolov's PTB, read as characters |
 
@@ -720,9 +720,10 @@ nodes and are scored on 64-node graphs.
 
 **Protocol.**
 * **Data.** Ours are generated with DeepMind's own sampler (dm-clrs 2.0.3,
-  `experiments/clrs_data.py`). The official test set of an algorithm is
-  `build_sampler(alg, num_samples=32, length=64, seed=3)`, so we regenerate it *bit for
-  bit*. We also test on 128-node graphs (seed 4), which are not part of CLRS-30. Training
+  `experiments/clrs_data.py`). The official test split of an algorithm is defined as
+  `build_sampler(alg, num_samples=32, length=64, seed=3)`, so we regenerate it from the
+  official generator and seed. This is exactly what the library's dataset builder produces
+  for this version; the archived 2021 files may differ in details. We also test on 128-node graphs (seed 4), which are not part of CLRS-30. Training
   graphs follow the official training script (`clrs/examples/run.py`): sizes 4–16, edge
   probability drawn from 0.1–0.9, random node positions.
 * **No hints.** Only inputs and outputs are used. CLRS also offers "hints", the algorithm's

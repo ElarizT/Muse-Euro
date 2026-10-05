@@ -1,8 +1,10 @@
 """CLRS-30 graph-algorithm data, generated with DeepMind's official sampler (dm-clrs 2.0.3).
 
-The official CLRS-30 test set of an algorithm is exactly
+The official CLRS-30 test split of an algorithm is defined as
     samplers.build_sampler(alg, num_samples=32, length=64, seed=3).next(None)
-(clrs/_src/dataset.py), so we regenerate it bit-for-bit instead of downloading it. We also
+(clrs/_src/dataset.py), so we regenerate it from the official generator and seed instead of
+downloading it (identical to what the library's dataset builder produces for this version;
+the archived 2021 files may differ in details). We also
 write the official validation set (n=16, seed 2; 256 samples, the first 32 of which are the
 official 32), an extra out-of-distribution test at n=128 (seed 4, 32 samples), and a training
 pool generated exactly like the official training script (clrs/examples/run.py, Ibarz et al.
