@@ -222,8 +222,9 @@ def output_loss(alg, logits, y):
             loss = loss + F.cross_entropy(lg.flatten(0, 1), t.flatten())
         elif kind == "mask_one":
             loss = loss + F.cross_entropy(lg, t)
-        else:
-            loss = loss + F.binary_cross_entropy_with_logits(lg, t)
+        else:                                   # masks: entries marked -1 (CLRS "MASKED") are ignored
+            keep = t >= 0
+            loss = loss + F.binary_cross_entropy_with_logits(lg[keep], t[keep])
     return loss
 
 
@@ -245,8 +246,9 @@ class Metric:
             if kind in ("pointer", "mask_one"):
                 c[0] += (lg.argmax(-1) == t).sum().item()
                 c[1] += t.numel()
-            else:
-                p, tr = lg > 0, t > 0.5
+            else:                               # F1 over unmasked entries, as clrs._src.evaluation
+                keep = t >= 0
+                p, tr = (lg > 0) & keep, (t > 0.5) & keep
                 c[0] += (p & tr).sum().item()
                 c[1] += (p & ~tr).sum().item()
                 c[2] += (~p & tr).sum().item()
