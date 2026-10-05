@@ -1,0 +1,10 @@
+{
+  "model": "gpt",
+  "params": 3185202,
+  "train_minutes": 60.0,
+  "steps": 1563,
+  "sec_per_step": 2.1186737219492593,
+  "flops_per_char": 7365632,
+  "valid_bpc": 1.637954124936997,
+  "test_bpc": 1.5954333282125277
+}

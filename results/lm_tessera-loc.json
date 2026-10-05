@@ -1,0 +1,10 @@
+{
+  "model": "tessera-loc",
+  "params": 873842,
+  "train_minutes": 60.0,
+  "steps": 2662,
+  "sec_per_step": 1.2439761559168498,
+  "flops_per_char": 5739748,
+  "valid_bpc": 1.571890164348309,
+  "test_bpc": 1.5231740996145482
+}
