@@ -33,5 +33,15 @@
     "n": 2000,
     "mean_guesses": 0.0,
     "no_guess": 1.0
+  },
+  "train_mix": {
+    "n": 1000,
+    "mean_guesses": 24.631,
+    "no_guess": 0.605
+  },
+  "val_mix": {
+    "n": 1000,
+    "mean_guesses": 22.215,
+    "no_guess": 0.587
   }
 }

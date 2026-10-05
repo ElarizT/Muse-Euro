@@ -1,0 +1,46 @@
+{
+  "alg": "strongly_connected_components",
+  "model": "mpnn",
+  "params": 131705,
+  "train_steps": 3000,
+  "trained_on": "strongly_connected_components",
+  "val": {
+    "scc_id": 0.978515625,
+    "score": 0.978515625,
+    "eval_seconds": 14.03743314743042
+  },
+  "val_2x_steps": {
+    "scc_id": 0.978515625,
+    "score": 0.978515625
+  },
+  "val_half_steps": {
+    "scc_id": 0.978759765625,
+    "score": 0.978759765625
+  },
+  "test": {
+    "scc_id": 0.54541015625,
+    "score": 0.54541015625,
+    "eval_seconds": 59.193814277648926
+  },
+  "test_2x_steps": {
+    "scc_id": 0.54541015625,
+    "score": 0.54541015625
+  },
+  "test_half_steps": {
+    "scc_id": 0.54541015625,
+    "score": 0.54541015625
+  },
+  "test128": {
+    "scc_id": 0.491943359375,
+    "score": 0.491943359375,
+    "eval_seconds": 702.6588830947876
+  },
+  "test128_2x_steps": {
+    "scc_id": 0.491943359375,
+    "score": 0.491943359375
+  },
+  "test128_half_steps": {
+    "scc_id": 0.491943359375,
+    "score": 0.491943359375
+  }
+}

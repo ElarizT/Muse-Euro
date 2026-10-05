@@ -31,6 +31,8 @@ from tessera.baselines import Block
 from tessera.core import Tessera, certified_answer, settle_dense, settle_reactive, sudoku_topology, unroll_loss
 
 TOPO = sudoku_topology()
+SPLITS = {"hard": ("train", "val"),            # 1,000 forum-hardest puzzles (mean 149 DFS guesses)
+          "mix": ("train_mix", "val_mix")}     # Sudoku-Extreme-like mix (mean 25 guesses)
 TEST_SETS = ["test_kaggle", "test_clue17", "test_magictour1465", "test_forum_hardest", "test_forum_11plus"]
 
 
@@ -70,13 +72,13 @@ def batches(x, y, B, gen):
         yield augment(x[idx], y[idx], gen)
 
 
-def train_tessera(steps, log, B=32, lr=1e-3, seed=0, monotone=False, resume=None):
+def train_tessera(steps, log, B=32, lr=1e-3, seed=0, monotone=False, resume=None, regime="hard"):
     """`resume`: training-state file written at every evaluation; a restarted run continues
     exactly where it stopped."""
     seed_all(seed)
     gen = torch.Generator().manual_seed(seed)
-    x, y, _ = load("train")
-    xv, yv, _ = load("val")
+    x, y, _ = load(SPLITS[regime][0])
+    xv, yv, _ = load(SPLITS[regime][1])
     model = make_tessera(monotone)
     alpha = harden_schedule(steps)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.0)
@@ -129,17 +131,25 @@ def train_tessera(steps, log, B=32, lr=1e-3, seed=0, monotone=False, resume=None
     return model
 
 
-def train_tf(steps, log, B=32, lr=3e-4, seed=0):
+def train_tf(steps, log, B=32, lr=3e-4, seed=0, regime="hard", resume=None):
     seed_all(seed)
     gen = torch.Generator().manual_seed(seed)
-    x, y, _ = load("train")
-    xv, yv, _ = load("val")
+    x, y, _ = load(SPLITS[regime][0])
+    xv, yv, _ = load(SPLITS[regime][1])
     model = SudokuTF()
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.01)
     it_data = batches(x, y, B, gen)
     best = (-1.0, None, -1)
     t0 = time.time()
-    for it in range(steps):
+    start = 0
+    if resume and os.path.exists(resume):
+        ck = torch.load(resume, weights_only=False)
+        model.load_state_dict(ck["model"])
+        opt.load_state_dict(ck["opt"])
+        gen.set_state(ck["gen"])
+        best, start = ck["best"], ck["it"] + 1
+        log(f"resumed at it {start}")
+    for it in range(start, steps):
         for g in opt.param_groups:
             g["lr"] = cosine_lr(it, steps, lr)
         xb, yb = next(it_data)
@@ -159,6 +169,10 @@ def train_tf(steps, log, B=32, lr=3e-4, seed=0):
                 score = v["solved"] + 0.1 * v["blank_acc"]
                 if score >= best[0]:
                     best = (score, {k: t.clone() for k, t in model.state_dict().items()}, it)
+            if resume:
+                torch.save(dict(model=model.state_dict(), opt=opt.state_dict(), gen=gen.get_state(), best=best,
+                                it=it), resume + ".tmp")
+                os.replace(resume + ".tmp", resume)
     if best[1] is not None:
         model.load_state_dict(best[1])
         log(f"selected weights from it {best[2]} (val score {best[0]:.4f})")
@@ -308,17 +322,21 @@ def main():
     ap.add_argument("--test_n", type=int, default=1000, help="puzzles per test set (search uses fewer)")
     ap.add_argument("--search_n", type=int, default=200)
     ap.add_argument("--max_nodes", type=int, default=64)
+    ap.add_argument("--regime", default="hard", choices=list(SPLITS),
+                    help="training puzzles: 'hard' (forum hardest) or 'mix' (Sudoku-Extreme-like mix)")
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
-    log = Logger(f"sudoku_{args.model}")
-    ck = f"{CKPT}/sudoku_{args.model}.pt"
+    name = args.model + ("" if args.regime == "hard" else f"_{args.regime}")
+    log = Logger(f"sudoku_{name}")
+    ck = f"{CKPT}/sudoku_{name}.pt"
     if args.model.startswith("tessera"):
         model = make_tessera(monotone=args.model == "tessera-m")
         if args.eval_only:
             model.load_state_dict(torch.load(ck))
         else:
-            resume = f"{CKPT}/resume_sudoku_{args.model}.pt"
-            model = train_tessera(args.steps, log, monotone=args.model == "tessera-m", resume=resume)
+            resume = f"{CKPT}/resume_sudoku_{name}.pt"
+            model = train_tessera(args.steps, log, monotone=args.model == "tessera-m", resume=resume,
+                                  regime=args.regime)
             torch.save(model.state_dict(), ck)
             os.remove(resume)
     else:
@@ -326,8 +344,10 @@ def main():
         if args.eval_only:
             model.load_state_dict(torch.load(ck))
         else:
-            model = train_tf(args.steps, log)
+            resume = f"{CKPT}/resume_sudoku_{name}.pt"
+            model = train_tf(args.steps, log, regime=args.regime, resume=resume)
             torch.save(model.state_dict(), ck)
+            os.remove(resume)
     model.eval()
     res = {"params": model.n_params(), "test": {}, "search": {}}
     for name in TEST_SETS:
@@ -346,7 +366,8 @@ def main():
         r["classical_dfs_guesses_mean"] = g.float().mean().item()
         res["search"][name] = r
         log("search", name, {k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
-    save_json(f"sudoku_{args.model}.json", res)
+    res["regime"] = args.regime
+    save_json(f"sudoku_{name}.json", res)
 
 
 if __name__ == "__main__":

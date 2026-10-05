@@ -16,7 +16,11 @@ unbiased sets. Splits mirror the HRM/TRM "1K training puzzles" regime:
 Labels come from a classical solver (tools/sudoku_solver.c), which also reports how many
 guesses a backtracking search needed and whether pure logic (singles) suffices.
 
-Usage: python -m experiments.sudoku_data      (needs data_ext/data from tdoku's data.zip)
+A second training regime, closer to Sudoku-Extreme's own 1K training set (which mixes easy and
+hard puzzles, mean ~22 backtracks): train_mix / val_mix = 40% Kaggle, 45% 17-clue, 15%
+forum-hardest (build_mix). The test sets are the same for both regimes.
+
+Usage: python -m experiments.sudoku_data [--mix]   (needs data_ext/data from tdoku's data.zip)
 """
 from __future__ import annotations
 
@@ -87,6 +91,41 @@ def build(seed=0):
     return summary
 
 
+def build_mix(seed=1):
+    """A training / validation mix with the difficulty of Sudoku-Extreme (mean ~22 backtracks
+    according to its authors): 40% Kaggle, 45% 17-clue, 15% forum-hardest puzzles, all
+    disjoint from every test set and from the hard-only splits. Mean DFS guesses ~ 25."""
+    rng = random.Random(seed)
+    used = set()
+    for split in os.listdir(OUT):
+        if split.endswith(".txt"):
+            with open(os.path.join(OUT, split)) as f:
+                used |= {line.split()[0] for line in f}
+    parts = {"kaggle": 0.40, "clue17": 0.45, "forum_hardest": 0.15}
+    pools = {}
+    for name in parts:
+        pool = [p for p in read_raw(SOURCES[name]) if p not in used]
+        rng.shuffle(pool)
+        pools[name] = pool
+    summary = {}
+    for split, n in (("train_mix", 1000), ("val_mix", 1000)):
+        puzzles = []
+        for name, frac in parts.items():
+            k = round(n * frac)
+            puzzles += pools[name][:k]
+            pools[name] = pools[name][k:]
+        rng.shuffle(puzzles)
+        rows = solve(puzzles)
+        with open(os.path.join(OUT, f"{split}.txt"), "w") as f:
+            for r in rows:
+                f.write(" ".join(r) + "\n")
+        g = [int(r[2]) for r in rows]
+        ng = [int(r[3]) for r in rows]
+        summary[split] = dict(n=len(rows), mean_guesses=sum(g) / len(g), no_guess=sum(ng) / len(ng))
+        print(split, summary[split], flush=True)
+    return summary
+
+
 def load(split):
     """-> x (N,81) long: 0 blank, 1..9 given; y (N,81) long: solution digit 0..8; guesses (N,)"""
     xs, ys, gs = [], [], []
@@ -140,6 +179,13 @@ def is_valid(pred, x):
 
 if __name__ == "__main__":
     import json
-    s = build()
-    with open(os.path.join(OUT, "summary.json"), "w") as f:
+    import sys
+    path = os.path.join(OUT, "summary.json")
+    if "--mix" in sys.argv:            # add the Sudoku-Extreme-like training mix to existing splits
+        with open(path) as f:
+            s = json.load(f)
+        s.update(build_mix())
+    else:
+        s = build()
+    with open(path, "w") as f:
         json.dump(s, f, indent=2)
