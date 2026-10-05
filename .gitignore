@@ -6,3 +6,8 @@ checkpoints/*_nar.pt
 checkpoints/*transformer*.pt
 checkpoints/maze_cnn.pt
 data_ext/
+# benchmark checkpoints and resumable training states (regenerable; results/*.json hold the numbers)
+checkpoints/clrs_*.pt
+checkpoints/resume_*.pt
+checkpoints/lm_*.pt
+checkpoints/sudoku_tf*.pt
