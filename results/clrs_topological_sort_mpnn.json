@@ -1,0 +1,55 @@
+{
+  "alg": "topological_sort",
+  "model": "mpnn",
+  "params": 156026,
+  "train_steps": 3000,
+  "trained_on": "topological_sort",
+  "val": {
+    "topo": 0.884765625,
+    "topo_head": 1.0,
+    "score": 0.9423828125,
+    "eval_seconds": 8.712409734725952
+  },
+  "val_2x_steps": {
+    "topo": 0.884521484375,
+    "topo_head": 1.0,
+    "score": 0.9422607421875
+  },
+  "val_half_steps": {
+    "topo": 0.880615234375,
+    "topo_head": 1.0,
+    "score": 0.9403076171875
+  },
+  "test": {
+    "topo": 0.5634765625,
+    "topo_head": 0.96875,
+    "score": 0.76611328125,
+    "eval_seconds": 38.2709858417511
+  },
+  "test_2x_steps": {
+    "topo": 0.5634765625,
+    "topo_head": 0.96875,
+    "score": 0.76611328125
+  },
+  "test_half_steps": {
+    "topo": 0.5634765625,
+    "topo_head": 0.96875,
+    "score": 0.76611328125
+  },
+  "test128": {
+    "topo": 0.382080078125,
+    "topo_head": 1.0,
+    "score": 0.6910400390625,
+    "eval_seconds": 400.62129831314087
+  },
+  "test128_2x_steps": {
+    "topo": 0.382080078125,
+    "topo_head": 1.0,
+    "score": 0.6910400390625
+  },
+  "test128_half_steps": {
+    "topo": 0.382080078125,
+    "topo_head": 1.0,
+    "score": 0.6910400390625
+  }
+}

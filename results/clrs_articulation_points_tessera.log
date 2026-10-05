@@ -1,0 +1,7 @@
+articulation_points / tessera: 107001 params  [2s]
+it 0 loss 0.6855 alpha 0.00 | val score 0.0000 cert 1.000 steps 5.7  [1s]  [3s]
+it 250 loss 0.0902 alpha 0.00 | val score 0.7401 cert 1.000 steps 7.2  [64s]  [66s]
+it 500 loss 0.2048 alpha 0.00 | val score 0.9093 cert 1.000 steps 7.1  [134s]  [136s]
+it 750 loss 0.0923 alpha 0.00 | val score 0.7349 cert 1.000 steps 7.6  [206s]  [207s]
+it 1000 loss 0.1464 alpha 0.00 | val score 0.6277 cert 1.000 steps 8.0  [274s]  [275s]
+it 1250 loss 0.1831 alpha 0.06 | val score 0.7422 cert 1.000 steps 7.9  [355s]  [356s]
