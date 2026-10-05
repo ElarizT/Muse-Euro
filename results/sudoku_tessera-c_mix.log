@@ -23,3 +23,5 @@ test_magictour1465 {'solved': 0.066, 'certified': 0.675, 'blank_acc': 0.6103, 's
 test_forum_hardest {'solved': 0.0, 'certified': 0.647, 'blank_acc': 0.4529, 'solved_given_certified': 0.0, 'steps_mean': 38.25, 'updates_per_cell': 38.25, 'n': 1000}  [327s]
 test_forum_11plus {'solved': 0.0, 'certified': 0.593, 'blank_acc': 0.4421, 'solved_given_certified': 0.0, 'steps_mean': 41.312, 'updates_per_cell': 41.312, 'n': 1000}  [424s]
 search test_kaggle {'solved': 1.0, 'nodes_mean': 1.0, 'nodes_mean_solved': 1.0, 'n': 100, 'classical_dfs_guesses_mean': 0.0}  [425s]
+search test_clue17 {'solved': 0.8, 'nodes_mean': 15.73, 'nodes_mean_solved': 3.6625, 'n': 100, 'classical_dfs_guesses_mean': 6.15}  [486s]
+search test_magictour1465 {'solved': 0.3, 'nodes_mean': 49.14, 'nodes_mean_solved': 14.4667, 'n': 100, 'classical_dfs_guesses_mean': 57.99}  [672s]

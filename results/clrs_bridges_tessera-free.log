@@ -3,3 +3,6 @@ it 0 loss 0.7139 alpha 0.00 | val score 0.5610 cert 0.000 steps 128.0  [6s]  [7s
 it 250 loss 0.2351 alpha 0.00 | val score 0.9751 cert 0.172 steps 120.0  [61s]  [63s]
 it 500 loss 0.5235 alpha 0.00 | val score 0.7135 cert 0.000 steps 59.2  [128s]  [129s]
 it 750 loss 0.2478 alpha 0.00 | val score 0.9432 cert 0.039 steps 123.5  [189s]  [190s]
+it 1000 loss 0.6457 alpha 0.00 | val score 0.9617 cert 0.000 steps 101.8  [254s]  [255s]
+it 1250 loss 0.5096 alpha 0.06 | val score 0.9706 cert 0.000 steps 120.9  [330s]  [331s]
+it 1500 loss 0.1105 alpha 0.33 | val score 0.9363 cert 0.008 steps 88.0  [459s]  [460s]

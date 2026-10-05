@@ -1,0 +1,74 @@
+{
+  "params": 211977,
+  "test": {
+    "test_kaggle": {
+      "solved": 0.9990000128746033,
+      "certified": 1.0,
+      "blank_acc": 0.9999787211418152,
+      "solved_given_certified": 0.9990000128746033,
+      "steps_mean": 18.427000045776367,
+      "updates_per_cell": 18.427000045776367,
+      "n": 1000
+    },
+    "test_clue17": {
+      "solved": 0.47699999809265137,
+      "certified": 0.5019999742507935,
+      "blank_acc": 0.8542343974113464,
+      "solved_given_certified": 0.7788844704627991,
+      "steps_mean": 114.1510009765625,
+      "updates_per_cell": 114.1510009765625,
+      "n": 1000
+    },
+    "test_magictour1465": {
+      "solved": 0.06599999964237213,
+      "certified": 0.675000011920929,
+      "blank_acc": 0.6102895140647888,
+      "solved_given_certified": 0.08296296000480652,
+      "steps_mean": 65.12799835205078,
+      "updates_per_cell": 65.12799835205078,
+      "n": 1000
+    },
+    "test_forum_hardest": {
+      "solved": 0.0,
+      "certified": 0.6470000147819519,
+      "blank_acc": 0.45290806889533997,
+      "solved_given_certified": 0.0,
+      "steps_mean": 38.25,
+      "updates_per_cell": 38.25,
+      "n": 1000
+    },
+    "test_forum_11plus": {
+      "solved": 0.0,
+      "certified": 0.5929999947547913,
+      "blank_acc": 0.4420519173145294,
+      "solved_given_certified": 0.0,
+      "steps_mean": 41.3120002746582,
+      "updates_per_cell": 41.3120002746582,
+      "n": 1000
+    }
+  },
+  "search": {
+    "test_kaggle": {
+      "solved": 1.0,
+      "nodes_mean": 1.0,
+      "nodes_mean_solved": 1.0,
+      "n": 100,
+      "classical_dfs_guesses_mean": 0.0
+    },
+    "test_clue17": {
+      "solved": 0.800000011920929,
+      "nodes_mean": 15.729999542236328,
+      "nodes_mean_solved": 3.6624999046325684,
+      "n": 100,
+      "classical_dfs_guesses_mean": 6.150000095367432
+    },
+    "test_magictour1465": {
+      "solved": 0.30000001192092896,
+      "nodes_mean": 49.13999938964844,
+      "nodes_mean_solved": 14.466666221618652,
+      "n": 100,
+      "classical_dfs_guesses_mean": 57.9900016784668
+    }
+  },
+  "regime": "mix"
+}

@@ -1,2 +1,6 @@
 dfs / tessera-free: 131834 params  [1s]
 it 0 loss 2.7401 alpha 0.00 | val score 0.0889 cert 0.000 steps 128.0  [6s]  [8s]
+it 250 loss 0.7948 alpha 0.00 | val score 0.3459 cert 0.000 steps 46.6  [65s]  [67s]
+it 500 loss 1.3401 alpha 0.00 | val score 0.4490 cert 0.012 steps 31.9  [127s]  [129s]
+it 750 loss 0.9888 alpha 0.00 | val score 0.4619 cert 0.004 steps 112.9  [190s]  [191s]
+it 1000 loss 1.0373 alpha 0.00 | val score 0.3293 cert 0.000 steps 128.0  [249s]  [251s]

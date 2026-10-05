@@ -1,0 +1,2 @@
+topological_sort / tessera-free: 156155 params  [1s]
+it 0 loss 5.5406 alpha 0.00 | val score 0.0813 cert 0.000 steps 128.0  [7s]  [9s]
