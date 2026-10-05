@@ -911,8 +911,8 @@ of each set.
    just accumulate eliminations.
 6. **Nothing here solves the forum-hardest puzzles**, which need ~150 guesses classically.
    Trained only on 1,000 of them (the "hard" regime), *every* model solves 0% of every test
-   set, even the easy ones. The free Tessera reaches 42.6% of blank cells, the monotone
-   one 34%, the transformer 13%. HRM (55%) and TRM (87%) train for days on GPUs, on a test
+   set, even the easy ones. On the forum-hardest test set the free Tessera fills 42% of
+   blank cells correctly (83% on Kaggle), the monotone one 34%, the transformer 13%. HRM (55%) and TRM (87%) train for days on GPUs, on a test
    set that averages about 22 backtracks.
 
 ### 9.3 Language modelling: Penn Treebank, characters
@@ -950,8 +950,8 @@ character are measured on the full test split.
    Tessera-C, one shared rule applied four times, slightly beats the transformer (1.579 vs
    1.595 test BPC) with a third of its parameters. The two curves track each other for the
    whole hour.
-2. **But the budget is tiny, and that dominates.** Each model sees ~13M characters, about
-   2.5 passes over PTB. The best model is the *cheapest*, local-only one: its extra
+2. **But the budget is tiny, and that dominates.** Each model sees 13–22M characters,
+   2.5–4 passes over PTB. The best model is the *cheapest*, local-only one: its extra
    updates matter more than long-range context does at this stage. Published PTB-character
    models reach ~1.2 BPC and below with far more training. At these 1.5–1.6 BPC levels,
    all four models are still learning local statistics. **Nothing here says how settling

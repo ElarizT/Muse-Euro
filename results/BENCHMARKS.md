@@ -54,6 +54,16 @@ With reconsideration (best-first search over the model's beliefs; verifier = the
 | 17-clue | 80.0% (3.7) | 0.0% (—) | 0.0% (—) | 0.0% (—) | 0.0% (—) |
 | Magictour top-1465 | 30.0% (14.5) | 0.0% (—) | 0.0% (—) | 0.0% (—) | 0.0% (—) |
 
+## Sudoku, trained on 1,000 forum-hardest puzzles
+
+| Test set | DFS guesses | Tessera, free bits: solved / blank cells | Tessera, monotone: solved / blank cells | Transformer: solved / blank cells |
+|---|---|---|---|---|
+| Kaggle (easy) | 0.0 | 0.0% / 83.2%, 9% cert. | 0.0% / 69.1%, 100% cert. | 0.0% / 13.4% |
+| 17-clue | 5.7 | 0.0% / 41.9%, 0% cert. | 0.0% / 28.9%, 100% cert. | 0.0% / 13.4% |
+| Magictour top-1465 | 51.9 | 0.0% / 46.1%, 0% cert. | 0.0% / 35.3%, 100% cert. | 0.0% / 13.2% |
+| Forum hardest | 146.9 | 0.0% / 42.3%, 0% cert. | 0.0% / 33.7%, 100% cert. | 0.0% / 13.2% |
+| Forum hardest, rating 11+ | 177.5 | 0.0% / 41.4%, 0% cert. | 0.0% / 32.6%, 100% cert. | 0.0% / 12.8% |
+
 ## Penn Treebank, character level, equal wall-clock budget
 
 | Model | params | MFLOP / char | training steps in budget | valid BPC | **test BPC** |

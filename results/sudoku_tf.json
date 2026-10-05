@@ -1,0 +1,32 @@
+{
+  "params": 2245257,
+  "test": {
+    "test_kaggle": {
+      "solved": 0.0,
+      "blank_acc": 0.13382212817668915,
+      "n": 1000
+    },
+    "test_clue17": {
+      "solved": 0.0,
+      "blank_acc": 0.13392187654972076,
+      "n": 1000
+    },
+    "test_magictour1465": {
+      "solved": 0.0,
+      "blank_acc": 0.13220976293087006,
+      "n": 1000
+    },
+    "test_forum_hardest": {
+      "solved": 0.0,
+      "blank_acc": 0.1315995752811432,
+      "n": 1000
+    },
+    "test_forum_11plus": {
+      "solved": 0.0,
+      "blank_acc": 0.1277313232421875,
+      "n": 1000
+    }
+  },
+  "search": {},
+  "regime": "hard"
+}

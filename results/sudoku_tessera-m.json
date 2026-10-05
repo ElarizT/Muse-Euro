@@ -1,0 +1,52 @@
+{
+  "params": 211977,
+  "test": {
+    "test_kaggle": {
+      "solved": 0.0,
+      "certified": 1.0,
+      "blank_acc": 0.6912802457809448,
+      "solved_given_certified": 0.0,
+      "steps_mean": 8.234999656677246,
+      "updates_per_cell": 7.37777853012085,
+      "n": 1000
+    },
+    "test_clue17": {
+      "solved": 0.0,
+      "certified": 1.0,
+      "blank_acc": 0.2885156273841858,
+      "solved_given_certified": 0.0,
+      "steps_mean": 9.529000282287598,
+      "updates_per_cell": 8.792691230773926,
+      "n": 1000
+    },
+    "test_magictour1465": {
+      "solved": 0.0,
+      "certified": 1.0,
+      "blank_acc": 0.3532329201698303,
+      "solved_given_certified": 0.0,
+      "steps_mean": 8.904000282287598,
+      "updates_per_cell": 8.115530967712402,
+      "n": 1000
+    },
+    "test_forum_hardest": {
+      "solved": 0.0,
+      "certified": 1.0,
+      "blank_acc": 0.3373074233531952,
+      "solved_given_certified": 0.0,
+      "steps_mean": 8.51099967956543,
+      "updates_per_cell": 7.707296848297119,
+      "n": 1000
+    },
+    "test_forum_11plus": {
+      "solved": 0.0,
+      "certified": 1.0,
+      "blank_acc": 0.32563161849975586,
+      "solved_given_certified": 0.0,
+      "steps_mean": 8.545999526977539,
+      "updates_per_cell": 7.754110813140869,
+      "n": 1000
+    }
+  },
+  "search": {},
+  "regime": "hard"
+}

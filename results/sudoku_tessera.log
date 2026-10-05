@@ -16,3 +16,8 @@ it 3500 loss 0.9467 cell 0.601 seq 0.000 alpha 1.00 | val solved 0.000 cert 0.00
 it 3750 loss 0.9310 cell 0.597 seq 0.000 alpha 1.00 | val solved 0.000 cert 0.000 blank-cell acc 0.426  [5288s]  [5300s]
 it 3999 loss 0.9488 cell 0.588 seq 0.000 alpha 1.00 | val solved 0.000 cert 0.000 blank-cell acc 0.424  [5435s]  [5447s]
 selected weights from it 3750 (val score 0.0426)  [5447s]
+test_kaggle {'solved': 0.0, 'certified': 0.088, 'blank_acc': 0.8316, 'solved_given_certified': 0.0, 'steps_mean': 120.862, 'updates_per_cell': 118.6645, 'n': 1000}  [81s]
+test_clue17 {'solved': 0.0, 'certified': 0.0, 'blank_acc': 0.4187, 'solved_given_certified': None, 'steps_mean': 128.0, 'updates_per_cell': 128.0, 'n': 1000}  [164s]
+test_magictour1465 {'solved': 0.0, 'certified': 0.0, 'blank_acc': 0.4607, 'solved_given_certified': None, 'steps_mean': 128.0, 'updates_per_cell': 127.9992, 'n': 1000}  [246s]
+test_forum_hardest {'solved': 0.0, 'certified': 0.0, 'blank_acc': 0.4233, 'solved_given_certified': None, 'steps_mean': 128.0, 'updates_per_cell': 127.999, 'n': 1000}  [336s]
+test_forum_11plus {'solved': 0.0, 'certified': 0.0, 'blank_acc': 0.4143, 'solved_given_certified': None, 'steps_mean': 128.0, 'updates_per_cell': 127.9995, 'n': 1000}  [423s]

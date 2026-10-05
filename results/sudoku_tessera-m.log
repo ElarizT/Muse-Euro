@@ -24,3 +24,8 @@ test_forum_11plus {'solved': 0.0, 'certified': 1.0, 'blank_acc': 0.3256, 'solved
 search test_kaggle {'solved': 0.0, 'nodes_mean': 63.35, 'nodes_mean_solved': None, 'n': 200, 'classical_dfs_guesses_mean': 0.0}  [3314s]
 search test_clue17 {'solved': 0.0, 'nodes_mean': 64.0, 'nodes_mean_solved': None, 'n': 200, 'classical_dfs_guesses_mean': 5.17}  [3356s]
 search test_magictour1465 {'solved': 0.0, 'nodes_mean': 64.0, 'nodes_mean_solved': None, 'n': 200, 'classical_dfs_guesses_mean': 57.245}  [3395s]
+test_kaggle {'solved': 0.0, 'certified': 1.0, 'blank_acc': 0.6913, 'solved_given_certified': 0.0, 'steps_mean': 8.235, 'updates_per_cell': 7.3778, 'n': 1000}  [7s]
+test_clue17 {'solved': 0.0, 'certified': 1.0, 'blank_acc': 0.2885, 'solved_given_certified': 0.0, 'steps_mean': 9.529, 'updates_per_cell': 8.7927, 'n': 1000}  [12s]
+test_magictour1465 {'solved': 0.0, 'certified': 1.0, 'blank_acc': 0.3532, 'solved_given_certified': 0.0, 'steps_mean': 8.904, 'updates_per_cell': 8.1155, 'n': 1000}  [18s]
+test_forum_hardest {'solved': 0.0, 'certified': 1.0, 'blank_acc': 0.3373, 'solved_given_certified': 0.0, 'steps_mean': 8.511, 'updates_per_cell': 7.7073, 'n': 1000}  [23s]
+test_forum_11plus {'solved': 0.0, 'certified': 1.0, 'blank_acc': 0.3256, 'solved_given_certified': 0.0, 'steps_mean': 8.546, 'updates_per_cell': 7.7541, 'n': 1000}  [29s]
