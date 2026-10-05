@@ -1,0 +1,34 @@
+{
+  "alg": "strongly_connected_components",
+  "model": "tessera-free",
+  "params": 131834,
+  "train_steps": 3000,
+  "trained_on": "strongly_connected_components",
+  "val": {
+    "scc_id": 0.959716796875,
+    "score": 0.959716796875,
+    "certified": 0.81640625,
+    "steps_mean": 51.9921875,
+    "steps_max": 128,
+    "ripple_updates_per_node": 34.505615234375,
+    "eval_seconds": 12.618520259857178
+  },
+  "test": {
+    "scc_id": 0.517578125,
+    "score": 0.517578125,
+    "certified": 0.1875,
+    "steps_mean": 147.71875,
+    "steps_max": 512,
+    "ripple_updates_per_node": 106.99267578125,
+    "eval_seconds": 35.323686361312866
+  },
+  "test128": {
+    "scc_id": 0.405517578125,
+    "score": 0.405517578125,
+    "certified": 0.09375,
+    "steps_mean": 337.46875,
+    "steps_max": 1024,
+    "ripple_updates_per_node": 245.7255859375,
+    "eval_seconds": 635.1581842899323
+  }
+}

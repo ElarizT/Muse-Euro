@@ -1,0 +1,5 @@
+bridges / tessera-free: 131834 params  [1s]
+it 0 loss 0.7139 alpha 0.00 | val score 0.5610 cert 0.000 steps 128.0  [6s]  [7s]
+it 250 loss 0.2351 alpha 0.00 | val score 0.9751 cert 0.172 steps 120.0  [61s]  [63s]
+it 500 loss 0.5235 alpha 0.00 | val score 0.7135 cert 0.000 steps 59.2  [128s]  [129s]
+it 750 loss 0.2478 alpha 0.00 | val score 0.9432 cert 0.039 steps 123.5  [189s]  [190s]
