@@ -8,6 +8,7 @@ disjoint test sets (see experiments/sudoku_data.py).
 Models
   tessera     Tessera-D on the Sudoku constraint graph (rows / columns / boxes as typed
               groups; each cell reads the sum over the other members of its groups)
+  tessera-c   the continuous twin (tanh state; settles to a tolerance, no certificate)
   tf          transformer encoder with learned positions (the HRM / TRM backbone family,
               without recursion), same data, augmentation and step budget
   tf-graph    the same transformer given Tessera's structural knowledge: row / column / box
@@ -39,8 +40,8 @@ SPLITS = {"hard": ("train", "val"),            # 1,000 forum-hardest puzzles (me
 TEST_SETS = ["test_kaggle", "test_clue17", "test_magictour1465", "test_forum_hardest", "test_forum_11plus"]
 
 
-def make_tessera(monotone=False):
-    return Tessera(10, 9, TOPO.K, state_dim=32, width=96, hidden=256, quantize=True, gated=False,
+def make_tessera(monotone=False, quantize=True):
+    return Tessera(10, 9, TOPO.K, state_dim=32, width=96, hidden=256, quantize=quantize, gated=False,
                    monotone=monotone)
 
 
@@ -92,14 +93,15 @@ def batches(x, y, B, gen):
         yield augment(x[idx], y[idx], gen)
 
 
-def train_tessera(steps, log, B=32, lr=1e-3, seed=0, monotone=False, resume=None, regime="hard"):
+def train_tessera(steps, log, B=32, lr=1e-3, seed=0, monotone=False, resume=None, regime="hard",
+                  quantize=True):
     """`resume`: training-state file written at every evaluation; a restarted run continues
     exactly where it stopped."""
     seed_all(seed)
     gen = torch.Generator().manual_seed(seed)
     x, y, _ = load(SPLITS[regime][0])
     xv, yv, _ = load(SPLITS[regime][1])
-    model = make_tessera(monotone)
+    model = make_tessera(monotone, quantize)
     alpha = harden_schedule(steps)
     opt = torch.optim.AdamW(model.parameters(), lr=lr, weight_decay=0.0)
     it_data = batches(x, y, B, gen)
@@ -335,7 +337,7 @@ def eval_search(predict, x, y, max_nodes, batch=100):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", default="tessera", choices=["tessera", "tessera-m", "tf", "tf-graph"])
+    ap.add_argument("--model", default="tessera", choices=["tessera", "tessera-m", "tessera-c", "tf", "tf-graph"])
     ap.add_argument("--steps", type=int, default=4000)
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--eval_only", action="store_true")
@@ -350,13 +352,13 @@ def main():
     log = Logger(f"sudoku_{tag}")
     ck = f"{CKPT}/sudoku_{tag}.pt"
     if args.model.startswith("tessera"):
-        model = make_tessera(monotone=args.model == "tessera-m")
+        model = make_tessera(monotone=args.model == "tessera-m", quantize=args.model != "tessera-c")
         if args.eval_only:
             model.load_state_dict(torch.load(ck))
         else:
             resume = f"{CKPT}/resume_sudoku_{tag}.pt"
             model = train_tessera(args.steps, log, monotone=args.model == "tessera-m", resume=resume,
-                                  regime=args.regime)
+                                  regime=args.regime, quantize=args.model != "tessera-c")
             torch.save(model.state_dict(), ck)
             os.remove(resume)
     else:
@@ -374,7 +376,10 @@ def main():
     for name in TEST_SETS:
         x, y, g = load(name)
         x, y = x[:args.test_n], y[:args.test_n]
-        r = eval_tessera(model, x, y, reactive=True) if args.model.startswith("tessera") else eval_tf(model, x, y)
+        if args.model.startswith("tessera"):      # event-driven settling needs a discrete state
+            r = eval_tessera(model, x, y, reactive=args.model != "tessera-c")
+        else:
+            r = eval_tf(model, x, y)
         r["n"] = int(x.shape[0])
         res["test"][name] = r
         log(name, {k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
