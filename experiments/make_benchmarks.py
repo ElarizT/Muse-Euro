@@ -152,11 +152,15 @@ def sudoku_table(regime):
         out.append(f"| {name} | {num(summ.get(key, {}).get('mean_guesses'))} | " + " | ".join(cells) + " |")
     searched = [(n, r) for n, r in res if r.get("search")]
     if searched:
+        n_search = sorted({v["n"] for _, r in searched for v in r["search"].values()})
         out += ["", "With reconsideration (best-first search over the model's beliefs; verifier = the Sudoku rules; "
-                "at most 64 settles or forward passes per puzzle; 200 puzzles per set):", "",
+                f"at most 64 settles or forward passes per puzzle; the first {'/'.join(map(str, n_search))} puzzles "
+                "of each searched set; the two forum-hardest sets were not searched):", "",
                 "| Test set | " + " | ".join(f"{n}: solved (settles per solved puzzle)" for n, _ in searched) + " |",
                 "|---|" + "---|" * len(searched)]
         for key, name in SUDOKU_SETS:
+            if not any(key in r["search"] for _, r in searched):
+                continue
             cells = []
             for _, r in searched:
                 t = r["search"].get(key)

@@ -46,12 +46,10 @@
 | Forum hardest | 146.9 | 0.0% / 45.3%, 65% cert. | 0.0% / 40.2%, 0% cert. | 0.0% / 29.5%, 100% cert. | 0.0% / 44.3% | 0.0% / 13.0% |
 | Forum hardest, rating 11+ | 177.5 | 0.0% / 44.2%, 59% cert. | 0.0% / 39.0%, 0% cert. | 0.0% / 28.1%, 100% cert. | 0.0% / 42.9% | 0.0% / 12.6% |
 
-With reconsideration (best-first search over the model's beliefs; verifier = the Sudoku rules; at most 64 settles or forward passes per puzzle; 200 puzzles per set):
+With reconsideration (best-first search over the model's beliefs; verifier = the Sudoku rules; at most 64 settles or forward passes per puzzle; the first 100 puzzles of each searched set; the two forum-hardest sets were not searched):
 
 | Test set | Tessera-C: solved (settles per solved puzzle) | Tessera, free bits: solved (settles per solved puzzle) | Tessera, monotone: solved (settles per solved puzzle) | Graph transformer: solved (settles per solved puzzle) | Transformer: solved (settles per solved puzzle) |
 |---|---|---|---|---|---|
 | Kaggle (easy) | 100.0% (1.0) | 100.0% (1.3) | 57.0% (29.8) | 100.0% (1.3) | 0.0% (—) |
 | 17-clue | 80.0% (3.7) | 0.0% (—) | 0.0% (—) | 0.0% (—) | 0.0% (—) |
 | Magictour top-1465 | 30.0% (14.5) | 0.0% (—) | 0.0% (—) | 0.0% (—) | 0.0% (—) |
-| Forum hardest | — | — | — | — | — |
-| Forum hardest, rating 11+ | — | — | — | — | — |
