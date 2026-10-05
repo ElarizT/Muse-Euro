@@ -358,7 +358,7 @@ def main():
         res["test"][name] = r
         log(name, {k: (round(v, 4) if isinstance(v, float) else v) for k, v in r.items()})
     predict = tessera_predictor(model) if args.model != "tf" else tf_predictor(model)
-    for name in TEST_SETS:
+    for name in (TEST_SETS if args.search_n > 0 else []):
         x, y, g = load(name)
         x, y, g = x[:args.search_n], y[:args.search_n], g[:args.search_n]
         r = eval_search(predict, x, y, max_nodes=args.max_nodes)

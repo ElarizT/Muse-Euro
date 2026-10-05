@@ -118,57 +118,69 @@ def clrs_figure():
 # Sudoku
 # --------------------------------------------------------------------------------------
 
-def sudoku_table():
-    t, f = load("sudoku_tessera.json"), load("sudoku_tf.json")
-    if t is None and f is None:
+SUDOKU_MODELS = [("tessera-m", "Tessera, monotone"), ("tessera", "Tessera, free"), ("tf", "Transformer")]
+
+
+def sudoku_results(regime):
+    suffix = "" if regime == "hard" else f"_{regime}"
+    return [(name, load(f"sudoku_{m}{suffix}.json")) for m, name in SUDOKU_MODELS
+            if load(f"sudoku_{m}{suffix}.json") is not None]
+
+
+def sudoku_table(regime):
+    res = sudoku_results(regime)
+    if not res:
         return ""
     summ = load("../data/sudoku/summary.json") or {}
-    out = ["| Test set | puzzles | classical DFS guesses (mean) | **Tessera** solved | certified | blank-cell acc "
-           "| Transformer solved | blank-cell acc |", "|---|---|---|---|---|---|---|---|"]
+    head = "| Test set | DFS guesses | " + " | ".join(f"{n}: solved / blank cells" for n, _ in res) + " |"
+    out = [head, "|---|---|" + "---|" * len(res)]
     for key, name in SUDOKU_SETS:
-        tt = t["test"].get(key) if t else None
-        ff = f["test"].get(key) if f else None
-        n = (tt or ff or {}).get("n")
-        g = summ.get(key, {}).get("mean_guesses")
-        out.append(f"| {name} | {n} | {num(g)} | **{pct(tt and tt['solved'])}** | "
-                   f"{pct(tt and tt['certified'], 0)}% | {pct(tt and tt['blank_acc'])} | "
-                   f"{pct(ff and ff['solved'])} | {pct(ff and ff['blank_acc'])} |")
-    out += ["", "**With reconsideration** (best-first search over the model's own beliefs, verifier = the Sudoku rules, "
-            "≤ {} settles per puzzle):".format((t or f).get("search_max_nodes", 64)), "",
-            "| Test set | puzzles | **Tessera** solved | settles per solved puzzle | Transformer solved "
-            "| forward passes per solved puzzle |", "|---|---|---|---|---|---|"]
-    for key, name in SUDOKU_SETS:
-        tt = t["search"].get(key) if t else None
-        ff = f["search"].get(key) if f else None
-        n = (tt or ff or {}).get("n")
-        out.append(f"| {name} | {n} | **{pct(tt and tt['solved'])}** | "
-                   f"{num(tt and tt.get('nodes_mean_solved'))} | "
-                   f"{pct(ff and ff['solved'])} | "
-                   f"{num(ff and ff.get('nodes_mean_solved'))} |")
+        cells = []
+        for _, r in res:
+            t = r["test"].get(key)
+            cert = f", {pct(t['certified'], 0)}% cert." if t and "certified" in t else ""
+            cells.append("—" if t is None else f"{pct(t['solved'])}% / {pct(t['blank_acc'])}%{cert}")
+        out.append(f"| {name} | {num(summ.get(key, {}).get('mean_guesses'))} | " + " | ".join(cells) + " |")
+    searched = [(n, r) for n, r in res if r.get("search")]
+    if searched:
+        out += ["", "With reconsideration (best-first search over the model's beliefs; verifier = the Sudoku rules; "
+                "at most 64 settles or forward passes per puzzle; 200 puzzles per set):", "",
+                "| Test set | " + " | ".join(f"{n}: solved (settles per solved puzzle)" for n, _ in searched) + " |",
+                "|---|" + "---|" * len(searched)]
+        for key, name in SUDOKU_SETS:
+            cells = []
+            for _, r in searched:
+                t = r["search"].get(key)
+                cells.append("—" if t is None else f"{pct(t['solved'])}% ({num(t.get('nodes_mean_solved'))})")
+            out.append(f"| {name} | " + " | ".join(cells) + " |")
     return "\n".join(out)
 
 
 def sudoku_figure():
-    t, f = load("sudoku_tessera.json"), load("sudoku_tf.json")
-    if t is None or f is None:
+    res = sudoku_results("mix")
+    if len(res) < 2:
         return
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8))
+    colors = {"Tessera, monotone": S1, "Tessera, free": S3, "Transformer": S2}
+    fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.9))
     names = [n for _, n in SUDOKU_SETS]
     xs = range(len(SUDOKU_SETS))
-    w = 0.38
-    for ax, part, title in ((axes[0], "test", "one settle / one forward pass"),
-                            (axes[1], "search", "with reconsideration (≤64 settles, verifier)")):
-        for model, color, dx, label in ((t, S1, -w / 2, "Tessera-D (212K params)"),
-                                        (f, S2, w / 2, "Transformer (2.2M params)")):
-            ax.bar([x + dx for x in xs], [100 * model[part][k]["solved"] for k, _ in SUDOKU_SETS], w * 0.92,
-                   color=color, label=label, zorder=3)
+    w = 0.8 / len(res)
+    for j, (name, r) in enumerate(res):
+        dx = (j - (len(res) - 1) / 2) * w
+        axes[0].bar([x + dx for x in xs], [100 * r["test"][k]["blank_acc"] for k, _ in SUDOKU_SETS], w * 0.92,
+                    color=colors[name], label=name, zorder=3)
+        if r.get("search"):
+            axes[1].bar([x + dx for x in xs], [100 * r["search"][k]["solved"] for k, _ in SUDOKU_SETS], w * 0.92,
+                        color=colors[name], label=name, zorder=3)
+    axes[0].set_title("blank cells filled correctly, one settle / one pass", fontsize=11)
+    axes[1].set_title("puzzles solved with reconsideration (≤ 64 settles)", fontsize=11)
+    for ax in axes:
         ax.set_xticks(list(xs))
         ax.set_xticklabels(names, rotation=25, ha="right", fontsize=8.5)
         ax.set_ylim(0, 105)
-        ax.set_title(title, fontsize=11)
-        ax.set_ylabel("puzzles solved (%)")
+        ax.set_ylabel("%")
     axes[0].legend(loc="upper right", fontsize=8.5)
-    finish(fig, "bench_sudoku.png", "Both trained on the same 1,000 hardest-forum puzzles (augmented), 4,000 steps.")
+    finish(fig, "bench_sudoku.png", "Trained on 1,000 puzzles of a Sudoku-Extreme-like mix (augmented), 4,000 steps each.")
 
 
 # --------------------------------------------------------------------------------------
@@ -226,7 +238,8 @@ def main():
              "*Generated by `python -m experiments.make_benchmarks` from `results/*.json`.*", ""]
     for title, body in (("CLRS-30, official test set (64 nodes)", clrs_table("test")),
                         ("CLRS-30, 128-node graphs (extra out-of-distribution test)", clrs_table("test128")),
-                        ("Sudoku (tdoku collections, 1,000 training puzzles)", sudoku_table()),
+                        ("Sudoku, trained on the Sudoku-Extreme-like mix (1,000 puzzles)", sudoku_table("mix")),
+                        ("Sudoku, trained on 1,000 forum-hardest puzzles", sudoku_table("hard")),
                         ("Penn Treebank, character level, equal wall-clock budget", lm_table())):
         if body:
             parts += [f"## {title}", "", body, ""]
