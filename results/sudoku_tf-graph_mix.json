@@ -1,0 +1,68 @@
+{
+  "params": 2234889,
+  "test": {
+    "test_kaggle": {
+      "solved": 0.906000018119812,
+      "blank_acc": 0.9971739053726196,
+      "n": 1000
+    },
+    "test_clue17": {
+      "solved": 0.0,
+      "blank_acc": 0.5820468664169312,
+      "n": 1000
+    },
+    "test_magictour1465": {
+      "solved": 0.0,
+      "blank_acc": 0.5282683372497559,
+      "n": 1000
+    },
+    "test_forum_hardest": {
+      "solved": 0.0,
+      "blank_acc": 0.44272083044052124,
+      "n": 1000
+    },
+    "test_forum_11plus": {
+      "solved": 0.0,
+      "blank_acc": 0.4290851950645447,
+      "n": 1000
+    }
+  },
+  "search": {
+    "test_kaggle": {
+      "solved": 1.0,
+      "nodes_mean": 1.2699999809265137,
+      "nodes_mean_solved": 1.2699999809265137,
+      "n": 200,
+      "classical_dfs_guesses_mean": 0.0
+    },
+    "test_clue17": {
+      "solved": 0.0,
+      "nodes_mean": 64.0,
+      "nodes_mean_solved": null,
+      "n": 200,
+      "classical_dfs_guesses_mean": 5.170000076293945
+    },
+    "test_magictour1465": {
+      "solved": 0.0,
+      "nodes_mean": 64.0,
+      "nodes_mean_solved": null,
+      "n": 200,
+      "classical_dfs_guesses_mean": 57.244998931884766
+    },
+    "test_forum_hardest": {
+      "solved": 0.0,
+      "nodes_mean": 64.0,
+      "nodes_mean_solved": null,
+      "n": 200,
+      "classical_dfs_guesses_mean": 128.8800048828125
+    },
+    "test_forum_11plus": {
+      "solved": 0.0,
+      "nodes_mean": 64.0,
+      "nodes_mean_solved": null,
+      "n": 200,
+      "classical_dfs_guesses_mean": 191.7100067138672
+    }
+  },
+  "regime": "mix"
+}

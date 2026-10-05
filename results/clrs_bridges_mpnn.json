@@ -1,0 +1,46 @@
+{
+  "alg": "bridges",
+  "model": "mpnn",
+  "params": 131705,
+  "train_steps": 3000,
+  "trained_on": "bridges",
+  "val": {
+    "is_bridge": 0.9852008456659619,
+    "score": 0.9852008456659619,
+    "eval_seconds": 10.97676706314087
+  },
+  "val_2x_steps": {
+    "is_bridge": 0.9793161671591388,
+    "score": 0.9793161671591388
+  },
+  "val_half_steps": {
+    "is_bridge": 0.982086406743941,
+    "score": 0.982086406743941
+  },
+  "test": {
+    "is_bridge": 0.511860174781523,
+    "score": 0.511860174781523,
+    "eval_seconds": 105.34330606460571
+  },
+  "test_2x_steps": {
+    "is_bridge": 0.5314547837483617,
+    "score": 0.5314547837483617
+  },
+  "test_half_steps": {
+    "is_bridge": 0.5253485424588087,
+    "score": 0.5253485424588087
+  },
+  "test128": {
+    "is_bridge": 0.16017699115044248,
+    "score": 0.16017699115044248,
+    "eval_seconds": 2068.667492389679
+  },
+  "test128_2x_steps": {
+    "is_bridge": 0.17185929648241205,
+    "score": 0.17185929648241205
+  },
+  "test128_half_steps": {
+    "is_bridge": 0.171268132896584,
+    "score": 0.171268132896584
+  }
+}

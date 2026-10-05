@@ -1,2 +1,8 @@
 dag_shortest_paths / tessera: 131705 params  [3s]
 it 0 loss 2.7993 alpha 0.00 | val score 0.0730 cert 1.000 steps 6.2  [1s]  [4s]
+it 250 loss 0.0994 alpha 0.00 | val score 0.8921 cert 1.000 steps 7.1  [83s]  [85s]
+it 500 loss 0.1658 alpha 0.00 | val score 0.9236 cert 1.000 steps 7.0  [164s]  [167s]
+it 750 loss 0.0596 alpha 0.00 | val score 0.9548 cert 1.000 steps 8.8  [245s]  [248s]
+it 1000 loss 0.0554 alpha 0.00 | val score 0.9575 cert 1.000 steps 6.2  [324s]  [327s]
+it 1250 loss 0.0448 alpha 0.06 | val score 0.9475 cert 1.000 steps 7.6  [421s]  [424s]
+it 1500 loss 0.0663 alpha 0.33 | val score 0.9583 cert 1.000 steps 7.9  [576s]  [578s]
