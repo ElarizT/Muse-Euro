@@ -833,15 +833,18 @@ to its authors. Our "forum hardest" sets are harder than that average. Numbers a
 not directly comparable with HRM's 55% or TRM's 87%, which were also trained for days on
 GPUs.
 
-**Models.** 
-* **Tessera:** the Sudoku constraint graph as topology: each cell reads the sums over the
-  other members of its row, column and box. It has 212K parameters and 32-bit states, with
-  free and monotone variants.
-* **Transformer:** a 6-layer encoder, 2.2M parameters, from the backbone family of HRM and
-  TRM but without their recursion.
-
-Both get the same data, augmentation and 4,000 steps of 32 puzzles. Tessera's steps cost
-about twice the transformer's FLOPs.
+**Models.** Every model gets the same data, augmentation and 4,000 steps of 32 puzzles.
+* **Tessera** (212K parameters) uses the Sudoku constraint graph as its topology: each cell
+  reads the sums over the other members of its row, column and box. It comes in three
+  variants: 32 *free* bits, 32 *monotone* bits, and the continuous twin **Tessera-C**
+  (`tanh` state). Tessera-C stops when its state stops changing exactly (in floating
+  point).
+* **Transformer** (2.2M parameters): a 6-layer encoder from the backbone family of HRM and
+  TRM, but without their recursion. It has 81 learned positions.
+* **Graph transformer** (2.2M parameters): the same encoder given Tessera's structural
+  knowledge. Its position embeddings are built from row, column and box embeddings, and
+  each cell attends only to its row, column and box. It is the fair test of *settling*
+  versus a *fixed stack of layers* on the same constraint graph.
 
 **Reconsideration (§4.10)** is evaluated separately and labelled as such. It is a
 best-first search over the model's own beliefs:
@@ -852,7 +855,56 @@ best-first search over the model's own beliefs:
 
 The same search runs on the transformer's beliefs.
 
-PENDING_SUDOKU
+**Results** with the Sudoku-Extreme-like training mix: % of puzzles solved, 1,000 per test
+set, one settle or one forward pass, no search.
+
+| Test set (classical DFS guesses) | **Tessera-C** | Tessera, free bits | Tessera, monotone | Graph transformer | Transformer |
+|---|---|---|---|---|---|
+| Kaggle (0) | **99.9** | 95.9 | 0.1 | 90.6 | 0.0 |
+| 17-clue (5.7) | **47.7** | 0.0 | 0.0 | 0.0 | 0.0 |
+| Magictour top-1465 (52) | **6.6** | 0.0 | 0.0 | 0.0 | 0.0 |
+| Forum hardest (147) | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+| Forum hardest, rating 11+ (177) | 0.0 | 0.0 | 0.0 | 0.0 | 0.0 |
+
+**With reconsideration**: % solved, and in brackets the settles or forward passes per solved
+puzzle. Each model gets the same verifier and at most 64 settles, on the first 100 puzzles
+of each set.
+
+| Test set | **Tessera-C** | Tessera, free bits | Tessera, monotone | Graph transformer | Transformer |
+|---|---|---|---|---|---|
+| Kaggle | **100** (1.0) | 100 (1.3) | 57 (29.8) | 100 (1.3) | 0 |
+| 17-clue | **80** (3.7) | 0 | 0 | 0 | 0 |
+| Magictour top-1465 | **30** (14.5) | 0 | 0 | 0 | 0 |
+
+![Sudoku results](../results/figures/bench_sudoku.png)
+
+**What this shows.**
+
+1. **Without the structure, a transformer learns nothing at this scale.** The plain
+   transformer stayed at the "copy the givens, guess uniformly" loss (13% of blank cells,
+   chance is 11%) under both training regimes and both learning rates we tried. HRM's
+   authors report the same failure for transformers on 1,000 examples.
+2. **Settling beats a fixed stack on the same graph.** Given the constraint graph, the
+   6-layer graph transformer learns the easy puzzles (90.6%). It solves *none* of the 17-clue
+   puzzles, whose propagation chains are longer than six layers. Tessera-C iterates its
+   one rule until nothing changes. It solves **47.7%** of them in a single settle, and
+   **80%** with reconsideration. It also solves 30% of the Magictour puzzles, which need
+   ~52 guesses classically, in under 15 settles each, with a tenth of the parameters.
+3. **Thinking time adapts.** Tessera-C settles in 18 steps on Kaggle puzzles and 114 on
+   17-clue puzzles.
+4. **The stopping signal carries information.** On 17-clue, answers that reached an exact
+   fixed point are right 78% of the time, against 48% overall. On the forum-hardest
+   puzzles, 65% still reach a fixed point and all of those answers are wrong:
+   **termination is not truth** (§11).
+5. **At this budget, discreteness costs accuracy on Sudoku.** The free discrete model
+   matches the graph transformer on easy puzzles (95.9%) but stops short of 17-clue.
+   Monotone bits are the wrong prior altogether: a Sudoku settle must revise beliefs, not
+   just accumulate eliminations.
+6. **Nothing here solves the forum-hardest puzzles**, which need ~150 guesses classically.
+   Trained only on 1,000 of them (the "hard" regime), *every* model solves 0% of every test
+   set, even the easy ones. The free Tessera reaches 42.6% of blank cells, the monotone
+   one 34%, the transformer 13%. HRM (55%) and TRM (87%) train for days on GPUs, on a test
+   set that averages about 22 backtracks.
 
 ### 9.3 Language modelling: Penn Treebank, characters
 

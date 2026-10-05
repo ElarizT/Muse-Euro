@@ -6,48 +6,52 @@
 
 | Algorithm | **Tessera** (monotone) | certified | steps to fixed point | Tessera-free | certified | MPNN, oracle steps | MPNN, 2× steps | MPNN, ½× steps | Triplet-GMPNN *with hints* |
 |---|---|---|---|---|---|---|---|---|---|
-| BFS | **96.1** | 100% | 10.8 | — | — | — | — | — | 99.7 |
-| Bellman-Ford | **74.3** | 100% | 28.1 | — | — | — | — | — | 97.4 |
-| DAG shortest paths | **88.7** | 100% | 10.6 | — | — | — | — | — | 98.2* |
-| MST-Prim | **65.5** | 100% | 14.1 | — | — | — | — | — | 86.4 |
-| MST-Kruskal | **88.7** | 100% | 15.5 | — | — | — | — | — | 89.8 |
+| BFS | **96.1** | 100% | 10.8 | — | — | 99.7 | 98.7 | 76.9 | 99.7 |
+| Bellman-Ford | **74.3** | 100% | 28.1 | — | — | 96.1 | 84.3 | 76.5 | 97.4 |
+| Dijkstra | **—** | — | — | — | — | 95.6 | 95.6 | 95.6 | 96.0 |
+| DAG shortest paths | **88.7** | 100% | 10.6 | — | — | 97.5 | 97.5 | 97.5 | 98.2* |
+| MST-Prim | **65.5** | 100% | 14.1 | — | — | 74.0 | 74.1 | 74.0 | 86.4 |
+| MST-Kruskal | **88.7** | 100% | 15.5 | — | — | 89.5 | 89.5 | 89.5 | 89.8 |
 | Topological sort | **53.0** | 100% | 19.4 | — | — | 76.6 | 76.6 | 76.6 | 87.3 |
-| Articulation points | **56.8** | 100% | 11.8 | — | — | 69.6 | 69.8 | 69.2 | 88.3* |
+| Articulation points | **56.8** | 100% | 11.8 | 65.1 | 25% | 69.6 | 69.8 | 69.2 | 88.3* |
 | Bridges | **64.3** | 100% | 9.8 | — | — | 51.2 | 53.1 | 52.5 | 94.0* |
 | DFS | **20.6** | 100% | 15.7 | — | — | 24.4 | 24.4 | 24.2 | 47.8 |
-| SCC | **42.5** | 100% | 10.9 | — | — | 54.5 | 54.5 | 54.5 | 43.4 |
+| SCC | **42.5** | 100% | 10.9 | 51.8 | 19% | 54.5 | 54.5 | 54.5 | 43.4 |
+| *Average over 2* | **49.7** | 100% | | 58.4 | 22% | 62.1 | 62.2 | 61.9 | 65.9 |
 
 ## CLRS-30, 128-node graphs (extra out-of-distribution test)
 
 | Algorithm | **Tessera** (monotone) | certified | steps to fixed point | Tessera-free | certified | MPNN, oracle steps | MPNN, 2× steps | MPNN, ½× steps |
 |---|---|---|---|---|---|---|---|---|
-| BFS | **93.1** | 100% | 11.5 | — | — | — | — | — |
-| Bellman-Ford | **63.2** | 100% | 28.0 | — | — | — | — | — |
-| DAG shortest paths | **82.9** | 100% | 10.9 | — | — | — | — | — |
-| MST-Prim | **59.6** | 100% | 13.9 | — | — | — | — | — |
-| MST-Kruskal | **73.8** | 100% | 15.5 | — | — | — | — | — |
+| BFS | **93.1** | 100% | 11.5 | — | — | 99.6 | 98.8 | 78.8 |
+| Bellman-Ford | **63.2** | 100% | 28.0 | — | — | 93.8 | 75.4 | 73.1 |
+| Dijkstra | **—** | — | — | — | — | 92.7 | 92.7 | 92.7 |
+| DAG shortest paths | **82.9** | 100% | 10.9 | — | — | 94.6 | 94.6 | 94.6 |
+| MST-Prim | **59.6** | 100% | 13.9 | — | — | 60.7 | 60.7 | 60.8 |
+| MST-Kruskal | **73.8** | 100% | 15.5 | — | — | 74.4 | 74.4 | 74.4 |
 | Topological sort | **45.0** | 100% | 22.2 | — | — | 69.1 | 69.1 | 69.1 |
-| Articulation points | **9.5** | 100% | 13.8 | — | — | 22.2 | 22.5 | 22.7 |
+| Articulation points | **9.5** | 100% | 13.8 | 18.2 | 3% | 22.2 | 22.5 | 22.7 |
 | Bridges | **42.2** | 100% | 10.1 | — | — | 16.0 | 17.2 | 17.1 |
 | DFS | **8.9** | 100% | 17.1 | — | — | 11.0 | 11.0 | 11.0 |
-| SCC | **37.7** | 100% | 11.5 | — | — | 49.2 | 49.2 | 49.2 |
+| SCC | **37.7** | 100% | 11.5 | 40.6 | 9% | 49.2 | 49.2 | 49.2 |
+| *Average over 2* | **23.6** | 100% | | 29.4 | 6% | 35.7 | 35.9 | 36.0 |
 
 ## Sudoku, trained on the Sudoku-Extreme-like mix (1,000 puzzles)
 
-| Test set | DFS guesses | Tessera, monotone: solved / blank cells | Graph transformer: solved / blank cells | Transformer: solved / blank cells |
-|---|---|---|---|---|
-| Kaggle (easy) | 0.0 | 0.1% / 79.3%, 100% cert. | 90.6% / 99.7% | 0.0% / 13.3% |
-| 17-clue | 5.7 | 0.0% / 22.8%, 100% cert. | 0.0% / 58.2% | 0.0% / 13.2% |
-| Magictour top-1465 | 51.9 | 0.0% / 30.2%, 100% cert. | 0.0% / 52.8% | 0.0% / 13.2% |
-| Forum hardest | 146.9 | 0.0% / 29.5%, 100% cert. | 0.0% / 44.3% | 0.0% / 13.0% |
-| Forum hardest, rating 11+ | 177.5 | 0.0% / 28.1%, 100% cert. | 0.0% / 42.9% | 0.0% / 12.6% |
+| Test set | DFS guesses | Tessera-C: solved / blank cells | Tessera, free bits: solved / blank cells | Tessera, monotone: solved / blank cells | Graph transformer: solved / blank cells | Transformer: solved / blank cells |
+|---|---|---|---|---|---|---|
+| Kaggle (easy) | 0.0 | 99.9% / 100.0%, 100% cert. | 95.9% / 99.7%, 77% cert. | 0.1% / 79.3%, 100% cert. | 90.6% / 99.7% | 0.0% / 13.3% |
+| 17-clue | 5.7 | 47.7% / 85.4%, 50% cert. | 0.0% / 46.2%, 0% cert. | 0.0% / 22.8%, 100% cert. | 0.0% / 58.2% | 0.0% / 13.2% |
+| Magictour top-1465 | 51.9 | 6.6% / 61.0%, 68% cert. | 0.0% / 45.6%, 0% cert. | 0.0% / 30.2%, 100% cert. | 0.0% / 52.8% | 0.0% / 13.2% |
+| Forum hardest | 146.9 | 0.0% / 45.3%, 65% cert. | 0.0% / 40.2%, 0% cert. | 0.0% / 29.5%, 100% cert. | 0.0% / 44.3% | 0.0% / 13.0% |
+| Forum hardest, rating 11+ | 177.5 | 0.0% / 44.2%, 59% cert. | 0.0% / 39.0%, 0% cert. | 0.0% / 28.1%, 100% cert. | 0.0% / 42.9% | 0.0% / 12.6% |
 
 With reconsideration (best-first search over the model's beliefs; verifier = the Sudoku rules; at most 64 settles or forward passes per puzzle; 200 puzzles per set):
 
-| Test set | Tessera, monotone: solved (settles per solved puzzle) | Graph transformer: solved (settles per solved puzzle) | Transformer: solved (settles per solved puzzle) |
-|---|---|---|---|
-| Kaggle (easy) | 49.5% (29.8) | 100.0% (1.3) | 0.0% (—) |
-| 17-clue | 0.0% (—) | 0.0% (—) | 0.0% (—) |
-| Magictour top-1465 | 0.0% (—) | 0.0% (—) | 0.0% (—) |
-| Forum hardest | 0.0% (—) | 0.0% (—) | 0.0% (—) |
-| Forum hardest, rating 11+ | 0.0% (—) | 0.0% (—) | 0.0% (—) |
+| Test set | Tessera-C: solved (settles per solved puzzle) | Tessera, free bits: solved (settles per solved puzzle) | Tessera, monotone: solved (settles per solved puzzle) | Graph transformer: solved (settles per solved puzzle) | Transformer: solved (settles per solved puzzle) |
+|---|---|---|---|---|---|
+| Kaggle (easy) | 100.0% (1.0) | 100.0% (1.3) | 57.0% (29.8) | 100.0% (1.3) | 0.0% (—) |
+| 17-clue | 80.0% (3.7) | 0.0% (—) | 0.0% (—) | 0.0% (—) | 0.0% (—) |
+| Magictour top-1465 | 30.0% (14.5) | 0.0% (—) | 0.0% (—) | 0.0% (—) | 0.0% (—) |
+| Forum hardest | — | — | — | — | — |
+| Forum hardest, rating 11+ | — | — | — | — | — |

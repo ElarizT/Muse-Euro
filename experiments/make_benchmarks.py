@@ -125,7 +125,7 @@ def clrs_figure():
 # Sudoku
 # --------------------------------------------------------------------------------------
 
-SUDOKU_MODELS = [("tessera-m", "Tessera, monotone"), ("tessera", "Tessera, free"),
+SUDOKU_MODELS = [("tessera-c", "Tessera-C"), ("tessera", "Tessera, free bits"), ("tessera-m", "Tessera, monotone"),
                  ("tf-graph", "Graph transformer"), ("tf", "Transformer")]
 
 
@@ -165,31 +165,32 @@ def sudoku_table(regime):
 
 
 def sudoku_figure():
-    res = sudoku_results("mix")
-    if len(res) < 2:
+    res = dict(sudoku_results("mix"))
+    shown = [n for n in ("Tessera-C", "Tessera, free bits", "Graph transformer", "Transformer") if n in res]
+    if len(shown) < 2:
         return
-    colors = {"Tessera, monotone": S1, "Tessera, free": S3, "Graph transformer": S4, "Transformer": S2}
-    fig, axes = plt.subplots(1, 2, figsize=(10.5, 3.9))
-    names = [n for _, n in SUDOKU_SETS]
-    xs = range(len(SUDOKU_SETS))
-    w = 0.8 / len(res)
-    for j, (name, r) in enumerate(res):
-        dx = (j - (len(res) - 1) / 2) * w
-        axes[0].bar([x + dx for x in xs], [100 * r["test"][k]["blank_acc"] for k, _ in SUDOKU_SETS], w * 0.92,
-                    color=colors[name], label=name, zorder=3)
-        if r.get("search"):
-            axes[1].bar([x + dx for x in xs], [100 * r["search"][k]["solved"] for k, _ in SUDOKU_SETS], w * 0.92,
-                        color=colors[name], label=name, zorder=3)
-    axes[0].set_title("blank cells filled correctly, one settle / one pass", fontsize=11)
-    axes[1].set_title("puzzles solved with reconsideration (≤ 64 settles)", fontsize=11)
-    for ax in axes:
+    colors = {"Tessera-C": S1, "Tessera, free bits": S3, "Graph transformer": S4, "Transformer": S2}
+    fig, axes = plt.subplots(1, 2, figsize=(11, 4.4), gridspec_kw=dict(width_ratios=[5, 3]))
+    w = 0.8 / len(shown)
+    for ax, part, sets, title in (
+            (axes[0], "test", SUDOKU_SETS, "one settle / one forward pass (1,000 puzzles per set)"),
+            (axes[1], "search", SUDOKU_SETS[:3], "with reconsideration (≤ 64 settles, verifier)")):
+        xs = range(len(sets))
+        for j, name in enumerate(shown):
+            r = res[name][part]
+            dx = (j - (len(shown) - 1) / 2) * w
+            ax.bar([x + dx for x in xs], [100 * r[k]["solved"] if k in r else 0 for k, _ in sets], w,
+                   color=colors[name], label=name, zorder=3, edgecolor=SURFACE, linewidth=1.2)
         ax.grid(axis="x", visible=False)
         ax.set_xticks(list(xs))
-        ax.set_xticklabels(names, rotation=25, ha="right", fontsize=8.5)
-        ax.set_ylim(0, 105)
-        ax.set_ylabel("%")
+        ax.set_xticklabels([n for _, n in sets], rotation=22, ha="right", fontsize=8.5)
+        ax.set_ylim(0, 100)
+        ax.set_title(title, fontsize=10.5)
+    axes[0].set_ylabel("puzzles solved (%)")
     axes[0].legend(loc="upper right", fontsize=8.5)
-    finish(fig, "bench_sudoku.png", "Trained on 1,000 puzzles of a Sudoku-Extreme-like mix (augmented), 4,000 steps each.")
+    fig.suptitle("Sudoku: trained on 1,000 puzzles of a Sudoku-Extreme-like mix", fontsize=12, fontweight="semibold")
+    finish(fig, "bench_sudoku.png", "Tessera-C: 212K params, settles until its state stops changing. Graph transformer: "
+                                    "2.2M params, attention restricted to row/column/box. 4,000 training steps each.")
 
 
 # --------------------------------------------------------------------------------------
