@@ -1,0 +1,46 @@
+{
+  "alg": "bellman_ford",
+  "model": "mpnn",
+  "params": 131705,
+  "train_steps": 3000,
+  "trained_on": "bellman_ford",
+  "val": {
+    "pi": 0.99169921875,
+    "score": 0.99169921875,
+    "eval_seconds": 1.1702570915222168
+  },
+  "val_2x_steps": {
+    "pi": 0.966796875,
+    "score": 0.966796875
+  },
+  "val_half_steps": {
+    "pi": 0.690673828125,
+    "score": 0.690673828125
+  },
+  "test": {
+    "pi": 0.9609375,
+    "score": 0.9609375,
+    "eval_seconds": 2.438493490219116
+  },
+  "test_2x_steps": {
+    "pi": 0.84326171875,
+    "score": 0.84326171875
+  },
+  "test_half_steps": {
+    "pi": 0.7646484375,
+    "score": 0.7646484375
+  },
+  "test128": {
+    "pi": 0.9384765625,
+    "score": 0.9384765625,
+    "eval_seconds": 28.131678342819214
+  },
+  "test128_2x_steps": {
+    "pi": 0.75439453125,
+    "score": 0.75439453125
+  },
+  "test128_half_steps": {
+    "pi": 0.7314453125,
+    "score": 0.7314453125
+  }
+}
