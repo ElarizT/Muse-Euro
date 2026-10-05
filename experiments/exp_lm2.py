@@ -64,20 +64,29 @@ def load_enwik8():
 class TesseraLM2(nn.Module):
     """One shared rule, iterated over a residual state; every iteration is read out."""
 
-    def __init__(self, vocab=VOCAB, w=256, ff=1024, window=4, heads=4, T=6, deep=True):
+    def __init__(self, vocab=VOCAB, w=256, ff=1024, window=4, heads=4, T=6, deep=True, conv=False,
+                 T_range=None):
         super().__init__()
-        self.w, self.T, self.window, self.deep = w, T, window, deep
+        self.w, self.T, self.window, self.deep, self.conv = w, T, window, deep, conv
+        self.T_range = T_range                               # train with T ~ U{lo..hi} (final-only loss)
         self.embed = nn.Embedding(vocab, w)
         self.ln1, self.ln2, self.lnr = nn.LayerNorm(w), nn.LayerNorm(w), nn.LayerNorm(w)
         self.link = CausalLinkAttention(w, heads)
-        self.local = nn.Linear((window - 1) * w, w)          # the causal window (previous cells)
+        if conv:   # the causal window as a depthwise convolution (current + previous cells)
+            self.local = nn.Conv1d(w, w, window, groups=w)
+        else:      # the causal window as a dense map of the previous cells
+            self.local = nn.Linear((window - 1) * w, w)
         self.mlp = nn.Sequential(nn.Linear(w, ff), nn.GELU(), nn.Linear(ff, w))
         self.head = nn.Linear(w, vocab)
 
     def step(self, s):
         u = self.ln1(s)
-        win = torch.cat([F.pad(u, (0, 0, k, 0))[:, :-k] for k in range(1, self.window)], -1)
-        s = s + self.link(u) + self.local(win)
+        if self.conv:
+            loc = self.local(F.pad(u.transpose(1, 2), (self.window - 1, 0))).transpose(1, 2)
+        else:
+            win = torch.cat([F.pad(u, (0, 0, k, 0))[:, :-k] for k in range(1, self.window)], -1)
+            loc = self.local(win)
+        s = s + self.link(u) + loc
         return s + self.mlp(self.ln2(s))
 
     def readout(self, s):
@@ -95,6 +104,9 @@ class TesseraLM2(nn.Module):
     def loss(self, x, y):
         """Deep supervision: the mean CE over iterations, plus the final one again (so the
         final prediction carries half the weight)."""
+        if self.T_range is not None and self.training:
+            lg = self(x, T=int(torch.randint(self.T_range[0], self.T_range[1] + 1, ())))
+            return F.cross_entropy(lg.reshape(-1, lg.shape[-1]), y.reshape(-1))
         if not self.deep:
             lg = self(x)
             return F.cross_entropy(lg.reshape(-1, lg.shape[-1]), y.reshape(-1))
@@ -135,6 +147,10 @@ def make(name):
         return Transformer(VOCAB, VOCAB, d=256, L=4, h=4, ff=1024, causal=True, rope=True)
     if name == "tessera1":
         return TesseraLM(VOCAB)
+    if name == "tessera3":          # FLOP-matched to gpt: 4 applications of one gpt-sized block
+        return TesseraLM2(T=4, deep=False, conv=True)
+    if name == "tessera3-rand":     # same rule, trained at a random number of applications (2..6, mean 4)
+        return TesseraLM2(T=6, deep=False, conv=True, T_range=(2, 6))
     return TesseraLM2(deep=(name == "tessera2"))
 
 
@@ -193,11 +209,12 @@ def bpc(m, data, max_chars=None, T=None):
 
 
 @torch.no_grad()
-def adaptive_curve(m, data, max_chars, eps_list):
-    """BPC vs mean rule applications: fixed T = 1..T_max, and adaptive settling per eps."""
+def adaptive_curve(m, data, max_chars, eps_list, extra=0):
+    """BPC vs mean rule applications: fixed T = 1..T_max (+extra, beyond training), and adaptive
+    settling per eps (capped at T_max)."""
     m.eval()
     fixed = []
-    for T in range(1, m.T + 1):
+    for T in range(1, m.T + 1 + extra):
         fixed.append(dict(T=T, iters=T, bpc=bpc(m, data, max_chars, T=T)))
     m.eval()
     adapt = []
@@ -210,6 +227,20 @@ def adaptive_curve(m, data, max_chars, eps_list):
         adapt.append(dict(eps=eps, iters=used / n, bpc=tot / n / math.log(2)))
     m.train()
     return fixed, adapt
+
+
+@torch.no_grad()
+def generate(m, prompt: bytes, n=400, temp=0.7, seed=0):
+    """Sample n bytes after the prompt (temperature sampling, CTX-byte sliding context)."""
+    m.eval()
+    g = torch.Generator().manual_seed(seed)
+    seq = list(prompt)
+    for _ in range(n):
+        x = torch.tensor(seq[-CTX:]).unsqueeze(0)
+        p = F.softmax(m(x)[0, -1] / temp, -1)
+        seq.append(int(torch.multinomial(p, 1, generator=g)))
+    m.train()
+    return bytes(seq[len(prompt):]).decode("utf-8", errors="replace")
 
 
 # --------------------------------------------------------------------------------------
@@ -278,7 +309,7 @@ def train(name, minutes, log, data, B=32, seed=0, resume=None, eval_chars=250_00
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True, choices=["gpt", "tessera1", "tessera2", "tessera2-final"])
+    ap.add_argument("--model", required=True, choices=["gpt", "tessera1", "tessera2", "tessera2-final", "tessera3", "tessera3-rand"])
     ap.add_argument("--minutes", type=float, default=30)
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--tag", default="")
@@ -303,8 +334,13 @@ def main():
     res["test_chars"] = args.test_chars
     res["test_bpc"] = bpc(m, data["test"], max_chars=args.test_chars)
     log(f"test ({args.test_chars} bytes): {res['test_bpc']:.4f} bpc")
+    prompt = bytes(data["test"][200_000:200_256].tolist())
+    res["sample_prompt"] = prompt.decode("utf-8", errors="replace")
+    res["sample"] = generate(m, prompt)
+    log(f"sample: {res['sample']!r}")
     if isinstance(m, TesseraLM2):
-        fixed, adapt = adaptive_curve(m, data["test"], 200_000, [0.3, 0.1, 0.03, 0.01, 0.003])
+        fixed, adapt = adaptive_curve(m, data["test"], 200_000, [0.3, 0.1, 0.03, 0.01, 0.003],
+                                      extra=2 if m.T_range or not m.deep else 0)
         res["fixed_T"], res["adaptive"] = fixed, adapt
         res["flops_per_iteration"] = flops_per_char(m, T=1) - 2 * m.head.weight.numel()
         log(f"fixed T: {fixed}")

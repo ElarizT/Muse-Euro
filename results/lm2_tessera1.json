@@ -1,0 +1,10 @@
+{
+  "model": "tessera1",
+  "params": 1240128,
+  "train_minutes": 30.0,
+  "steps": 690,
+  "sec_per_step": 2.3977171579996743,
+  "flops_per_char": 8585088,
+  "test_chars": 1000000,
+  "test_bpc": 3.8906371690023183
+}
