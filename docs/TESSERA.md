@@ -860,7 +860,7 @@ best-first search over the model's own beliefs:
   digits and settle again;
 * stop after at most 64 settles per puzzle.
 
-The same search runs on the transformer's beliefs.
+The same search runs on both transformers' beliefs.
 
 **Results** with the Sudoku-Extreme-like training mix: % of puzzles solved, 1,000 per test
 set, one settle or one forward pass, no search.
@@ -889,8 +889,9 @@ of each set.
 
 1. **Without the structure, a transformer learns nothing at this scale.** The plain
    transformer stayed at the "copy the givens, guess uniformly" loss (13% of blank cells,
-   chance is 11%) under both training regimes and both learning rates we tried. HRM's
-   authors report the same failure for transformers on 1,000 examples.
+   chance is 11%) under both training regimes. A short run at 3× the learning rate, and
+   one with row, column and box position embeddings, stayed there too. HRM's authors
+   report the same failure for transformers on 1,000 examples.
 2. **Settling beats a fixed stack on the same graph.** Given the constraint graph, the
    6-layer graph transformer learns the easy puzzles (90.6%). It solves *none* of the 17-clue
    puzzles, whose propagation chains are longer than six layers. Tessera-C iterates its
