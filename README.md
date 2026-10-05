@@ -110,8 +110,8 @@ one network:
 | MPNN, *told* the true algorithm's step count | 73.3 | 59.1 | — | 3–355 (up to 1,279) |
 | the same MPNN at half the true step count | 69.1 | 55.1 | — | |
 
-* **Without the oracle step count, Tessera matches the model that has it, on average.**
-  It is 40 points better on bridges (91.8 vs 51.2), tied on Kruskal, and 15 points worse
+* **Without the oracle step count, free-bit Tessera matches the model that has it, on
+  average.** It is 40 points better on bridges (91.8 vs 51.2), tied on Kruskal, and 15 points worse
   on topological sort and Bellman-Ford.
 * **Monotone (set-only) states** are a design change these benchmarks forced. With free
   bits, large graphs kept oscillating, and only 17% of answers came with a certificate.
@@ -136,7 +136,7 @@ minutes each, at matched FLOPs per character:
 | Tessera-C, local window only | 0.87M | 1.523 |
 
 At equal compute, the settling model edges the transformer with a third of the parameters.
-But the cheapest, purely local model wins: at this budget (~2.5 passes over PTB) short-range
+But the cheapest, purely local model wins: at this budget (2.5–4 passes over PTB) short-range
 statistics dominate. **This says nothing yet about language modelling at scale.**
 
 ![PTB](results/figures/bench_lm.png)
