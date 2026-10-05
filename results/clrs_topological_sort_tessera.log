@@ -1,2 +1,8 @@
 topological_sort / tessera: 156026 params  [2s]
 it 0 loss 5.5549 alpha 0.00 | val score 0.0475 cert 1.000 steps 6.0  [2s]  [4s]
+it 250 loss 0.5486 alpha 0.00 | val score 0.7347 cert 1.000 steps 10.3  [86s]  [87s]
+it 500 loss 0.8824 alpha 0.00 | val score 0.8109 cert 1.000 steps 18.2  [177s]  [179s]
+it 750 loss 0.6078 alpha 0.00 | val score 0.7985 cert 1.000 steps 11.9  [264s]  [266s]
+it 1000 loss 1.0072 alpha 0.00 | val score 0.8186 cert 1.000 steps 11.3  [347s]  [349s]
+it 1250 loss 0.5095 alpha 0.06 | val score 0.7783 cert 1.000 steps 15.2  [464s]  [466s]
+it 1500 loss 0.7430 alpha 0.33 | val score 0.8217 cert 1.000 steps 11.8  [691s]  [693s]

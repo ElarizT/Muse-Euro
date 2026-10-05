@@ -1,0 +1,34 @@
+{
+  "alg": "dfs",
+  "model": "tessera",
+  "params": 131705,
+  "train_steps": 3000,
+  "trained_on": "dfs",
+  "val": {
+    "pi": 0.51611328125,
+    "score": 0.51611328125,
+    "certified": 1.0,
+    "steps_mean": 12.84765625,
+    "steps_max": 21,
+    "ripple_updates_per_node": 12.573486328125,
+    "eval_seconds": 1.4240474700927734
+  },
+  "test": {
+    "pi": 0.20556640625,
+    "score": 0.20556640625,
+    "certified": 1.0,
+    "steps_mean": 15.71875,
+    "steps_max": 20,
+    "ripple_updates_per_node": 15.5087890625,
+    "eval_seconds": 2.2259161472320557
+  },
+  "test128": {
+    "pi": 0.088623046875,
+    "score": 0.088623046875,
+    "certified": 1.0,
+    "steps_mean": 17.09375,
+    "steps_max": 28,
+    "ripple_updates_per_node": 16.93115234375,
+    "eval_seconds": 19.390063047409058
+  }
+}
