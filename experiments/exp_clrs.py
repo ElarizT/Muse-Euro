@@ -408,7 +408,10 @@ def train(alg, kind, steps, log, B=32, lr=1e-3, seed=0, eval_every=250, k_grad=2
             s = m.init_state(B, n)
             with torch.no_grad():                    # truncated backprop: early steps without grad
                 for _ in range(T - k):
-                    s = m.step(xe, ctx, s)
+                    s_new = m.step(xe, ctx, s)
+                    if torch.equal(s_new, s):        # exact fixed point: the remaining steps are no-ops
+                        break
+                    s = s_new
             sup = [t for t in range(T - k + 1, T + 1) if t >= sup_from] or [T]
             loss = 0.0
             for t in range(T - k + 1, T + 1):
