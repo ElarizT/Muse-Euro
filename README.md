@@ -99,7 +99,7 @@ of Sudoku-Extreme-like difficulty:
 
 ![Sudoku](results/figures/bench_sudoku.png)
 
-**CLRS-30** (DeepMind's algorithmic-reasoning benchmark): the 11 graph algorithms, no hints,
+**CLRS-30** (DeepMind's algorithmic-reasoning benchmark): 11 of its 12 graph algorithms, no hints,
 trained on ≤ 16 nodes and scored on the official 64-node test split. All three models share
 one network:
 

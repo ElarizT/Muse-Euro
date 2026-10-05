@@ -726,14 +726,15 @@ nodes and are scored on 64-node graphs.
   `experiments/clrs_data.py`). The official test split of an algorithm is defined as
   `build_sampler(alg, num_samples=32, length=64, seed=3)`, so we regenerate it from the
   official generator and seed. This is exactly what the library's dataset builder produces
-  for this version; the archived 2021 files may differ in details. We also test on 128-node graphs (seed 4), which are not part of CLRS-30. Training
-  graphs follow the official training script (`clrs/examples/run.py`): sizes 4–16, edge
+  for this version; the archived 2021 files may differ in details. We also test on
+  128-node graphs (seed 4), which are not part of CLRS-30. Training graphs follow the
+  official training script (`clrs/examples/run.py`): sizes 4, 7, 11, 13 and 16, edge
   probability drawn from 0.1–0.9, random node positions.
 * **No hints.** Only inputs and outputs are used. CLRS also offers "hints", the algorithm's
   intermediate states. Without hints, Bellman-Ford and Dijkstra have *byte-identical* test
   sets (same graphs, same answers), so we report them as one task.
-* **Algorithms.** The eleven graph algorithms of CLRS-30 (Floyd–Warshall and bipartite
-  matching need edge-level states and are left out).
+* **Algorithms.** Eleven of the twelve graph algorithms of CLRS-30. Floyd–Warshall, whose
+  output is a pointer per *pair* of nodes, needs edge-level states and is left out.
 * **Metric.** The official one: pointer accuracy, mask F1, averaged over outputs.
 * **Budget.** One run per model and algorithm, 3,000 steps of 32 graphs (the official
   script uses 10,000).
@@ -803,8 +804,6 @@ disagreed across sources by up to ~3 points.
    15 points. Monotone Tessera also stops thinking too early on large sparse graphs: its
    settling time does not grow with the graph, and on articulation points at 128 nodes it
    scores 9.5% against 22% for the MPNN.
-
-
 
 ### 9.2 Sudoku: hard constraint reasoning from 1,000 examples
 
