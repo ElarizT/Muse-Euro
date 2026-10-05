@@ -748,7 +748,55 @@ messages, as in the CLRS baselines. They differ only in the state and in how lon
 We also run the MPNN for 2× and ½× its oracle step count, to see what happens when nobody
 tells a fixed-depth model how long to think.
 
-PENDING_CLRS
+**Results** on the official 64-node test split. The full table, with 128-node graphs and
+every step-count variant, is in [`results/BENCHMARKS.md`](../results/BENCHMARKS.md).
+
+| Algorithm | **Tessera**: score / steps it chose | MPNN, told the true step count | the same MPNN at ½× / 2× the steps | Triplet-GMPNN *with hints* (published) |
+|---|---|---|---|---|
+| BFS | **96.1** / 11 | 99.7 (3 steps) | 76.9 / 98.7 | 99.7 |
+| Bellman-Ford | **74.3** / 28 | 96.1 (6) | 76.5 / 84.3 | 97.4 |
+| Dijkstra (same data as Bellman-Ford) | **74.3** / 28 | 95.6 (65) | 95.6 / 95.6 | 96.1 |
+| DAG shortest paths | **88.7** / 11 | 97.5 (83) | 97.5 / 97.5 | 98.2 |
+| MST-Prim | **65.5** / 14 | 74.0 (65) | 74.0 / 74.1 | 86.4 |
+| MST-Kruskal | **88.7** / 16 | KRUSKAL_MPNN | KRUSKAL_MPNN_VAR | 89.8 |
+| Topological sort | **53.0** / 19 | 76.6 (134) | 76.6 / 76.6 | 87.3 |
+| Articulation points | **56.8** / 12 | 69.6 (355) | 69.2 / 69.8 | 88.3 |
+| Bridges | **64.3** / 10 | 51.2 (355) | 52.5 / 53.1 | 94.0 |
+| DFS | **20.6** / 16 | 24.4 (192) | 24.2 / 24.4 | 47.8 |
+| SCC | **42.5** / 11 | 54.5 (324) | 54.5 / 54.5 | 43.4 |
+
+Tessera certified its halting on **100% of test graphs for every algorithm**, at 64 and at
+128 nodes. Published numbers come from secondary sources (the paper sites are not reachable
+from our build environment), and three of them (DAG shortest paths, articulation points,
+bridges) disagreed across sources by up to ~3 points.
+
+![CLRS-30 results](../results/figures/bench_clrs.png)
+
+**What this shows.**
+
+1. **It decides when it is done, and it is never told.** Tessera reached a certified exact
+   fixed point on every one of the 352 official test graphs, after 10–28 steps on average
+   (at most 38). The number barely moves from 64 to 128 nodes. The MPNN is handed the true
+   algorithm's trajectory length: 3 to 355 steps at 64 nodes, up to 1,279 at 128.
+2. **With the oracle, the fixed-depth model is more accurate.** At our budget of 3,000
+   training steps, the MPNN beats Tessera on 9 of the 10 distinct tasks, by 4 to 24 points.
+   Tessera wins on bridges: +13 points at 64 nodes and +26 at 128, where the MPNN collapses
+   to 16%. Our no-hint MPNN comes within ~1.5 points of the published hint-trained
+   numbers on the shortest-path algorithms. Tessera comes within ~1 point on Kruskal and
+   SCC.
+3. **Without the oracle, fixed depth is fragile.** Bellman-Ford and Dijkstra have
+   *identical* test data. The same MPNN architecture scores 96.1 when told Bellman-Ford's
+   6 steps, but 76.5 at half that and 84.3 at double. On BFS, half the steps gives 76.9
+   instead of 99.7. Tessera has no such knob: its answer is its fixed point, and waiting
+   longer cannot change it.
+4. **Where it breaks.** Tessera's settling time does not grow with the graph. That is
+   right for dense graphs, whose diameter is tiny, but wrong for large sparse ones. On
+   articulation points at 128 nodes it stops after about 14 steps and scores 9.5%, against
+   22% for the MPNN. DFS, topological sort and SCC need global *order*. Sixty set-only bits
+   per node, settled in ~15 steps, cannot carry it.
+
+PENDING_CLRS_FREE
+
 
 ### 9.2 Sudoku: hard constraint reasoning from 1,000 examples
 
