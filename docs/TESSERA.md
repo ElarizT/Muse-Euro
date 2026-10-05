@@ -1012,7 +1012,20 @@ stage:
   *compact*: 266 state codes, used redundantly (§8.2.6). State-minimization or
   minimum-description-length regularizers are a natural next step.
 * **Certificates certify termination, not truth.** A certificate shows the computation
-  stopped. Whether the answer is right is the verifier's job (§4.10).
+  stopped. Whether the answer is right is the verifier's job (§4.10). On the hardest Sudoku
+  puzzles, 65% of Tessera-C's settles reach an exact fixed point, and every one of those
+  answers is wrong (§9.2).
+* **Guaranteed halting and accuracy do not yet come together.** Monotone states make
+  halting a theorem, but a node can only accumulate facts and has at most D changes to
+  spend. On CLRS-30 this cost 8 points of average accuracy against free bits. It also made
+  the model stop too early on large sparse graphs. On Sudoku it failed outright, because
+  settling there must revise beliefs (§9). The natural next design is a hybrid:
+  monotone "committed" bits that carry the answer and certify halting, beside free
+  "working" bits that may oscillate as long as the committed part has settled.
+* **Training budgets are tiny.** Every benchmark model here trains for minutes to an hour
+  on one CPU core: 3,000–4,000 steps, against 10,000 GPU steps for CLRS baselines and days
+  of GPU time for HRM and TRM. All comparisons are at equal budgets; absolute numbers would
+  rise with compute for every model.
 
 ---
 

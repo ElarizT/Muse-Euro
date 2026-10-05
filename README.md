@@ -141,12 +141,19 @@ PENDING_LM_README
 
 ```
 tessera/
-  core.py                  the model: discrete state (optional write gate), topologies
-                           (line / grid / pointer), dense and ripple settling, exact global
-                           and region-wise cycle detection, certification, training loss
+  core.py                  the model: discrete state (optional write gate, or monotone
+                           set-only bits), topologies (line / grid / pointer / Sudoku
+                           relations), dense and ripple settling, exact global and
+                           region-wise cycle detection, certification, training loss
   tasks.py                 generators: addition, mazes, programs with references
   baselines.py             transformer (RoPE; encoder or causal decoder with KV cache), CNN
 experiments/
+  exp_clrs.py              CLRS-30 graph algorithms: Tessera (monotone / free), MPNN baseline
+  clrs_data.py             official CLRS-30 data via DeepMind's sampler (dm-clrs)
+  exp_sudoku.py            Sudoku: Tessera (free / monotone / continuous), transformers, search
+  sudoku_data.py           Sudoku splits from the tdoku collections
+  exp_lm.py                Penn Treebank character-level LM, equal FLOPs and wall-clock
+  make_benchmarks.py       benchmark tables and figures -> results/BENCHMARKS.md
   exp_addition.py          addition: Tessera-D/-C, transformers, rule extraction, long runs
   exp_addition_ablation.py three discrete recipes compared
   exp_programs.py          programs: Tessera-D/-C, set transformer
@@ -154,7 +161,9 @@ experiments/
   exp_maze.py              mazes: Tessera-D/-C, fixed-depth CNN
   make_figures.py          figures -> results/figures/
   make_report.py           tables  -> results/RESULTS.md
-results/                   JSON results, logs, figures, RESULTS.md
+scripts/                   job queue (resumable), CLRS / LM run scripts
+tools/sudoku_solver.c      classical solver used only to label puzzles and measure difficulty
+results/                   JSON results, logs, figures, RESULTS.md, BENCHMARKS.md
 checkpoints/               trained Tessera weights (transformer weights are not committed)
 docs/TESSERA.md            the design document
 ```
@@ -174,6 +183,15 @@ python -m experiments.exp_programs            # Tessera-D, Tessera-C, set transf
 python -m experiments.exp_programs_oracle     # exact name lookup, +/- chains
 python -m experiments.exp_maze                # Tessera-D, Tessera-C, CNN
 python -m experiments.make_figures && python -m experiments.make_report
+
+# real-world benchmarks (data: tdoku's data.zip in data_ext/, PTB fetched automatically,
+# CLRS-30 generated with dm-clrs; see the docstrings)
+python -m experiments.sudoku_data --mix
+python -m experiments.exp_sudoku --model tessera-c --regime mix   # also: tessera, tessera-m, tf, tf-graph
+CLRS_PATH=<dir with dm-clrs + jax> python -m experiments.clrs_data
+scripts/run_clrs.sh && scripts/finish_clrs.sh                      # 31 jobs, 4 at a time
+MINUTES=60 scripts/run_lm.sh                                       # four LMs side by side
+python -m experiments.make_benchmarks
 ```
 
 Model selection never looks at the large test sizes. For addition, the three discrete recipes
@@ -182,7 +200,10 @@ were compared on their per-cell error rate over 20,000 *in-distribution* problem
 ## Status, honestly
 
 This is a **new architecture with a working core**, validated on algorithmic reasoning
-tasks where LLMs are known to be weak. It is **not yet a language model**. Whether
+tasks where LLMs are known to be weak, and now on three public benchmarks. There it beats
+a fixed-depth model with the same structure on Sudoku, and matches a step-count-oracle
+baseline on CLRS-30 graph algorithms (or certifies every answer, but not yet both). It is
+**not yet a language model**. Whether
 "masked settling" can match autoregressive pretraining on open text is the central open
 question. [`docs/TESSERA.md` §10–11](docs/TESSERA.md#10-from-proof-of-concept-to-a-general-model)
 lays out the staged plan, the predictions that would falsify the approach, and the known
