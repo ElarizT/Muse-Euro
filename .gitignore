@@ -17,4 +17,3 @@ results/*_runner.txt
 results/interrupted/
 checkpoints/lm2_*.pt
 results/*.stdout
-scripts/seed_queue.sh
