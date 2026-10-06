@@ -245,83 +245,139 @@ def lm_figure():
     finish(fig, "bench_lm.png", "Validation BPC on the first 60k characters of the valid split, measured during training.")
 
 
-LM2_RUNS = [  # (results tag, label, colour)
-    ("gpt", "Transformer (4 layers)", S2), ("tessera1", "Tessera-LM v1 (round-1 design)", MUTED),
-    ("tessera2", "Tessera-LM v2, deep supervision (T=6)", S4), ("tessera2-final", "Tessera-LM v2, final-only (T=6)", S3),
-    ("gpt_long", "Transformer (4 layers)", S2), ("tessera3_long", "Tessera-LM v3, FLOP-matched (T=4)", S1),
-    ("tessera3-rand_long", "Tessera-LM v3, random depth 2-6", S3),
-    ("tessera4_long", "Tessera-LM v4, settle in the middle", S4),
-    ("gpt3_long", "Control: transformer, 3 layers", MUTED), ("rules4_long", "Control: 4 unshared rule blocks", INK2),
-    ("rules3_long", "Control: 3 unshared rule blocks", S3),
-    ("gpt-lib_long", "Transformer + Library", S2), ("tessera3-rand-lib_long", "Tessera-LM v3 (random depth) + Library", S1),
+LM2_DESIGN = [  # 30-minute design runs: (results tag, label)
+    ("gpt", "Transformer (4 layers)"), ("tessera1", "v1: the round-1 rule (replaces the state; T = 4)"),
+    ("tessera2", "v2: one residual rule, T = 6, every iteration supervised"),
+    ("tessera2-final", "v2, last iteration supervised only"),
 ]
-REF_T = {"tessera3_long": 4, "tessera4_long": 2}   # each model's own (FLOP-matched) depth; others: 6
+LM2_LONG = [  # compute-matched runs: (results tag, label, depth at which it matches the transformer's compute)
+    ("gpt_long", "Transformer, 4 layers", None),
+    ("rules4_long", "Tessera's cell rule, 4 unshared copies", None),
+    ("gpt3_long", "Control: transformer, 3 layers", None),
+    ("rules3_long", "Control: cell rule, 3 unshared copies", None),
+    ("tessera3_long", "v3: one rule, applied 4 times", 4),
+    ("tessera3-rand_long", "v3 trained at a random depth (2-6), run 4 times", 4),
+    ("tessera4_long", "v4: settle in the middle (encode, shared rule x 2, decode)", 2),
+    ("gpt-lib_long", "Transformer + Library", None),
+    ("tessera3-rand-lib_long", "v3 random depth + Library, run 4 times", 4),
+]
+MODEL_T = {"tessera3_long": 4, "tessera3-rand_long": 6, "tessera3-rand-lib_long": 6}   # depth used by test_bpc
+LIB_PARAMS = 4 * 2 ** 17 * 64 + 4 * 64 * 256       # the Library: 4 hashed tables of 2^17 x 64, + projections
+LIB_FLOPS = 4 * 2 * 64 * 256                       # its projections (counted once per byte, not per iteration)
 
 
 def lm2_curve(tag):
+    """Validation BPC against the training step (every model sees the same batches)."""
     p = os.path.join(RES, f"lm2_{tag}.log")
     if not os.path.exists(p):
         return None
-    pts, offset = [], 0.0
+    pts = {}
     for line in open(p):
-        if line.startswith("resumed at it"):     # a restarted run: its clock restarts at the last evaluation
-            offset = pts[-1][0] if pts else 0.0
-        mt = re.search(r"valid\(250k\) ([\d.]+) bpc\s+\[(\d+)s\]", line)
+        mt = re.search(r"^it (\d+) .*valid\(250k\) ([\d.]+) bpc", line)
         if mt:
-            pts.append((offset + int(mt.group(2)) / 60, float(mt.group(1))))
-    return pts
+            pts[int(mt.group(1))] = float(mt.group(2))
+    return sorted(pts.items())
 
 
-def lm2_table(long):
-    rows = [(t, n, load(f"lm2_{t}.json")) for t, n, _ in LM2_RUNS if t.endswith("_long") == long]
-    rows = [r for r in rows if r[2]]
+def lm2_design_table():
+    rows = [(n, load(f"lm2_{t}.json")) for t, n in LM2_DESIGN]
+    rows = [r for r in rows if r[1]]
     if not rows:
         return ""
-    out = ["| Model | params | MFLOP / byte | training steps | test BPC (1M bytes) | adaptive settling: fewest rule applications within 0.01 BPC of full depth (200k bytes) |",
-           "|---|---|---|---|---|---|"]
-    for t, name, r in rows:
-        ad = ""
-        if r.get("adaptive"):
-            full = r["fixed_T"][REF_T.get(t, 6) - 1]["bpc"]   # at the model's own depth
-            ok = [a for a in r["adaptive"] if a["bpc"] <= full + 0.01]
-            a = min(ok, key=lambda a: a["iters"]) if ok else r["adaptive"][-1]
-            ad = f"{a['bpc']:.3f} BPC at {a['iters']:.2f} rule applications (eps {a['eps']})"
+    out = ["| Model | params | MFLOP / byte | steps in 30 min | test BPC (1M bytes) |", "|---|---|---|---|---|"]
+    for name, r in rows:
         out.append(f"| {name} | {r['params'] / 1e6:.2f}M | {r['flops_per_char'] / 1e6:.1f} | {r['steps']} | "
-                   f"**{r['test_bpc']:.3f}** | {ad} |")
+                   f"**{r['test_bpc']:.3f}** |")
+    return "\n".join(out)
+
+
+def matched(t, r, T):
+    """(test BPC on 1M bytes, BPC on 200k bytes, MFLOP / byte) at depth T, where an iterated model
+    matches the transformer's compute (T None: the model has no depth to choose)."""
+    if T is None:
+        return r["test_bpc"], r.get("bpc_200k"), r["flops_per_char"] / 1e6
+    bpc = r.get("test_bpc_at_T", {}).get(str(T), r["test_bpc"] if t not in MODEL_T or MODEL_T[t] == T else None)
+    b200 = next(f["bpc"] for f in r["fixed_T"] if f["T"] == T)
+    if "flops_fixed_part" in r:      # v4: two unshared blocks + T iterations of the shared core
+        flops = r["flops_fixed_part"] + T * r["flops_per_iteration"]
+    else:                            # v3: T iterations of the rule + the readout (+ the Library's lookups)
+        per_iteration = r["flops_per_iteration"] - (LIB_FLOPS if "lib" in t else 0)
+        flops = r["flops_per_char"] - (MODEL_T[t] - T) * per_iteration
+    return bpc, b200, flops / 1e6
+
+
+def lm2_long_table():
+    rows = [(t, n, T, load(f"lm2_{t}.json")) for t, n, T in LM2_LONG]
+    rows = [r for r in rows if r[3]]
+    if not rows:
+        return ""
+    out = ["| Model | parameters | MFLOP / byte | steps | BPC, first 200k test bytes | **test BPC** (1M bytes) | "
+           "test BPC, second seed |", "|---|---|---|---|---|---|---|"]
+    for t, name, T, r in rows:
+        bpc, b200, mf = matched(t, r, T)
+        lib = LIB_PARAMS if "lib" in t else 0
+        params = f"{(r['params'] - lib) / 1e6:.2f}M" + (f" + {lib / 1e6:.1f}M lookup" if lib else "")
+        s1 = load(f"lm2_{t}_s1.json")
+        fmt = lambda v: f"{v:.3f}" if v else ""
+        out.append(f"| {name} | {params} | {mf:.1f} | {r['steps']:,} | {fmt(b200)} | **{fmt(bpc)}** | "
+                   f"{fmt(s1['test_bpc'] if s1 else None)} |")
     return "\n".join(out)
 
 
 def lm2_figure():
-    long = [(n, c, lm2_curve(t)) for t, n, c in LM2_RUNS if t.endswith("_long")]
-    long = [x for x in long if x[2] and len(x[2]) >= 2]
-    ad = [(n + (" (3 h)" if t.endswith("_long") else " (30 min)"), c, load(f"lm2_{t}.json"))
-          for t, n, c in LM2_RUNS if t != "tessera1"]
-    ad = [x for x in ad if x[2] and x[2].get("adaptive")]
-    if not long and not ad:
+    curves = [("gpt_long", "Transformer, 4 layers", S2), ("rules4_long", "Cell rule, 4 unshared copies", S1),
+              ("tessera4_long", "Settle in the middle", S3), ("tessera3-rand_long", "One rule (random depth)", S4)]
+    curves = [(n, c, lm2_curve(t)) for t, n, c in curves]
+    curves = [x for x in curves if x[2] and len(x[2]) >= 2]
+    if not curves:
         return
-    fig, axes = plt.subplots(1, 2, figsize=(12, 4.4))
+    fig, axes = plt.subplots(1, 2, figsize=(12.5, 4.6))
     ax = axes[0]
-    for name, color, pts in long:
-        ax.plot([p[0] for p in pts[1:]], [p[1] for p in pts[1:]], color=color, lw=2, marker="o", ms=4,
-                mfc=color, mec=SURFACE, mew=1, label=name, zorder=3)
-    ax.set_xlabel("training time (minutes, one CPU core each, run side by side)")
+    for name, color, pts in curves:
+        xs, ys = [p[0] for p in pts if p[0] > 0], [p[1] for p in pts if p[0] > 0]
+        ax.plot(xs, ys, color=color, lw=2, marker="o", ms=4.5, mfc=color, mec=SURFACE, mew=1, label=name, zorder=3)
+        ax.annotate(f"{ys[-1]:.3f}", (xs[-1], ys[-1]), xytext=(6, 0), textcoords="offset points", va="center",
+                    fontsize=8.5, color=INK2)
+    ax.set_xlim(None, max(p[0] for _, _, pts in curves for p in pts) * 1.1)
+    ax.set_ylim(1.6, 2.5)
+    ax.set_xlabel("training step (32 x 256 bytes; every model sees the same batches)")
     ax.set_ylabel("validation bits per byte")
-    ax.set_title("enwik8: equal wall-clock budget")
-    if long:
-        ax.legend(fontsize=8.5)
-    ax = axes[1]
-    for name, color, r in ad:
-        fx = r["fixed_T"]
-        ax.plot([f["iters"] for f in fx], [f["bpc"] for f in fx], color=color, lw=1.5, ls="--", alpha=0.8)
-        ax.plot([a["iters"] for a in r["adaptive"]], [a["bpc"] for a in r["adaptive"]], color=color, lw=2,
-                marker="o", ms=5, mfc=color, mec=SURFACE, mew=1, label=name)
-    ax.set_xlabel("mean rule applications per byte")
-    ax.set_ylabel("test bits per byte (first 200k bytes)")
-    ax.set_title("Adaptive settling (solid) vs a fixed number of iterations (dashed)")
-    ax.set_ylim(None, 3.3)
-    ax.legend(fontsize=7.5)
-    finish(fig, "bench_lm2.png", "Left: validation BPC on 250k bytes during training. Right: each byte keeps iterating "
-                                 "until KL(p_t || p_t-1) < eps, then freezes.")
+    ax.set_title("enwik8: equal compute per byte, equal data")
+    ax.legend(fontsize=8.5, loc="upper right")
+
+    ax = axes[1]   # quality against block applications per byte (~ compute; 4 = the transformer's 7.5 MFLOP)
+    ref = [("gpt_long", "gpt3_long", "Transformer", S2), ("rules4_long", "rules3_long", "Cell rule, unshared", S1)]
+    for t4, t3, name, color in ref:
+        r4, r3 = load(f"lm2_{t4}.json"), load(f"lm2_{t3}.json")
+        pts = [(3, r3["bpc_200k"]) if r3 and r3.get("bpc_200k") else None,
+               (4, r4["bpc_200k"]) if r4 and r4.get("bpc_200k") else None]
+        pts = [p for p in pts if p]
+        if pts:
+            ax.plot([p[0] for p in pts], [p[1] for p in pts], color=color, lw=1.2, ls=":", zorder=2)
+            ax.plot([p[0] for p in pts], [p[1] for p in pts], ls="none", marker="s", ms=8, mfc=color, mec=SURFACE,
+                    mew=1.5, label=f"{name}, 3 and 4 layers", zorder=4)
+    it = [("tessera3_long", "One rule, trained at depth 4", MUTED, 0),
+          ("tessera3-rand_long", "One rule, trained at random depth 2-6", S4, 0),
+          ("tessera4_long", "Settle in the middle (2 fixed blocks + core)", S3, 2)]
+    for t, name, color, base in it:
+        r = load(f"lm2_{t}.json")
+        if not r or "fixed_T" not in r:
+            continue
+        fx = [(base + f["T"], f["bpc"]) for f in r["fixed_T"]]
+        ax.plot([p[0] for p in fx], [p[1] for p in fx], color=color, lw=1.6, ls="--", marker="o", ms=4,
+                mfc=SURFACE, mec=color, mew=1.2, zorder=3)
+        ad = [(base + a["iters"], a["bpc"]) for a in r["adaptive"]]
+        ax.plot([p[0] for p in ad], [p[1] for p in ad], color=color, lw=2, marker="o", ms=6, mfc=color,
+                mec=SURFACE, mew=1, label=name, zorder=4)
+    ax.set_ylim(1.55, 2.2)
+    ax.set_xlim(1.8, 8.3)
+    ax.set_xlabel("block applications per byte (4 = the transformer's compute)")
+    ax.set_ylabel("bits per byte, first 200k test bytes")
+    ax.set_title("Depth: fixed (dashed, hollow) vs adaptive settling (solid)")
+    ax.legend(fontsize=7.8, loc="lower right")
+    finish(fig, "bench_lm2.png", "Right: hollow points run every byte for a fixed number of iterations; filled points "
+                                 "let each byte stop when its prediction (one rule) or state (settle in the middle) "
+                                 "stops changing. Squares: unshared stacks.")
 
 
 def main():
@@ -336,8 +392,8 @@ def main():
                         ("Sudoku, trained on the Sudoku-Extreme-like mix (1,000 puzzles)", sudoku_table("mix")),
                         ("Sudoku, trained on 1,000 forum-hardest puzzles", sudoku_table("hard")),
                         ("Penn Treebank, character level, equal wall-clock budget", lm_table()),
-                        ("enwik8, 30-minute design comparison (one CPU core each)", lm2_table(False)),
-                        ("enwik8, 3-hour equal-wall-clock runs (one CPU core each)", lm2_table(True))):
+                        ("enwik8, 30-minute design runs (one CPU core each)", lm2_design_table()),
+                        ("enwik8, compute-matched runs (4,370 steps of 32 x 256 bytes)", lm2_long_table())):
         if body:
             parts += [f"## {title}", "", body, ""]
     with open(os.path.join(RES, "BENCHMARKS.md"), "w") as f:

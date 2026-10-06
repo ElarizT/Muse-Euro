@@ -73,11 +73,24 @@ With reconsideration (best-first search over the model's beliefs; verifier = the
 | Tessera-D (links, discrete) | 1.11M | 8.4 | 1501 | 1.682 | **1.632** |
 | Tessera-C, no links | 0.87M | 5.7 | 2662 | 1.572 | **1.523** |
 
-## enwik8, 30-minute design comparison (one CPU core each)
+## enwik8, 30-minute design runs (one CPU core each)
 
-| Model | params | MFLOP / byte | training steps | test BPC (1M bytes) | adaptive settling: fewest rule applications within 0.01 BPC of full depth (200k bytes) |
-|---|---|---|---|---|---|
-| Transformer (4 layers) | 3.29M | 7.5 | 594 | **2.527** |  |
-| Tessera-LM v1 (round-1 design) | 1.24M | 8.6 | 690 | **3.891** |  |
-| Tessera-LM v2, deep supervision (T=6) | 1.12M | 13.5 | 394 | **2.752** | 2.650 BPC at 5.13 rule applications (eps 0.003) |
-| Tessera-LM v2, final-only (T=6) | 1.12M | 13.5 | 406 | **2.702** | 2.608 BPC at 5.38 rule applications (eps 0.01) |
+| Model | params | MFLOP / byte | steps in 30 min | test BPC (1M bytes) |
+|---|---|---|---|---|
+| Transformer (4 layers) | 3.29M | 7.5 | 594 | **2.527** |
+| v1: the round-1 rule (replaces the state; T = 4) | 1.24M | 8.6 | 690 | **3.891** |
+| v2: one residual rule, T = 6, every iteration supervised | 1.12M | 13.5 | 394 | **2.752** |
+| v2, last iteration supervised only | 1.12M | 13.5 | 406 | **2.702** |
+
+## enwik8, compute-matched runs (4,370 steps of 32 x 256 bytes)
+
+| Model | parameters | MFLOP / byte | steps | BPC, first 200k test bytes | **test BPC** (1M bytes) | test BPC, second seed |
+|---|---|---|---|---|---|---|
+| Transformer, 4 layers | 3.29M | 7.5 | 4,370 | 1.768 | **1.846** |  |
+| Tessera's cell rule, 4 unshared copies | 3.30M | 7.5 | 4,370 | 1.601 | **1.674** |  |
+| Control: transformer, 3 layers | 2.50M | 5.6 | 4,370 | 1.817 | **1.895** |  |
+| v3: one rule, applied 4 times | 0.92M | 7.5 | 4,082 | 1.920 | **1.999** |  |
+| v3 trained at a random depth (2-6), run 4 times | 0.92M | 7.5 | 4,465 | 1.928 | **2.006** |  |
+| v4: settle in the middle (encode, shared rule x 2, decode) | 2.50M | 7.5 | 4,370 | 1.785 | **1.864** |  |
+| Transformer + Library | 3.29M + 33.6M lookup | 7.6 | 4,370 |  | **1.831** |  |
+| v3 random depth + Library, run 4 times | 0.92M + 33.6M lookup | 7.6 | 4,370 | 1.905 | **** |  |
