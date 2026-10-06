@@ -481,6 +481,7 @@ def main():
     ap.add_argument("--minutes", type=float, default=30)
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--tag", default="")
+    ap.add_argument("--seed", type=int, default=0, help="initialisation and batch-order seed")
     ap.add_argument("--test_chars", type=int, default=1_000_000)
     ap.add_argument("--eval_only", action="store_true")
     ap.add_argument("--extra_eval", action="store_true", help="add to an existing result: test BPC at "
@@ -510,10 +511,12 @@ def main():
         res = dict(model=args.model)
     else:
         resume = f"{CKPT}/resume_{name}.pt"
-        m, steps, per_step = train(args.model, args.minutes, log, data, resume=resume, fixed_steps=args.steps)
+        m, steps, per_step = train(args.model, args.minutes, log, data, resume=resume, fixed_steps=args.steps,
+                                   seed=args.seed)
         torch.save(m.state_dict(), f"{CKPT}/{name}.pt")
         os.remove(resume)
-        res = dict(model=args.model, params=sum(p.numel() for p in m.parameters()), train_minutes=args.minutes,
+        res = dict(model=args.model, seed=args.seed, params=sum(p.numel() for p in m.parameters()),
+                   train_minutes=args.minutes,
                    steps=steps, sec_per_step=per_step, flops_per_char=flops_per_char(m))
     res["test_chars"] = args.test_chars
     res["test_bpc"] = bpc(m, data["test"], max_chars=args.test_chars)
