@@ -20,3 +20,4 @@ results/*.stdout
 # enwik8 3-hour runs in progress (added with git add -f when finished)
 results/lm2_*_long.log
 scripts/seed_queue.sh
+results/lm2_*_long_s1.log
