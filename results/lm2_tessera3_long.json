@@ -1,0 +1,72 @@
+{
+  "model": "tessera3",
+  "params": 922880,
+  "train_minutes": 180.0,
+  "steps": 4082,
+  "sec_per_step": 2.433743874231974,
+  "flops_per_char": 7499776,
+  "test_chars": 1000000,
+  "test_bpc": 1.9989067623750385,
+  "sample_prompt": "n]]s, which only coincide with the earlier results for relative velocities that are reasonably small in comparison with the speed of light.\n\n==Einstein\u2019s general theory of relativity==\nEinstein\u2019s [[general relativity|general theory]] modifies the disti",
+  "sample": "nction of facilities, and the south of the authorities, and when the partners in the described were said to independent acception around and his some case in the surname of the early 1930s, one the designation of Brathan successified.\n\nIn this artificial for that are magnetic mainly lived the traditional also respondstant, [[World National Mardon]].  \n\n===Great Borths===\n[[Image:Barbarting_10_name",
+  "fixed_T": [
+    {
+      "T": 1,
+      "iters": 1,
+      "bpc": 3.9208179248495303
+    },
+    {
+      "T": 2,
+      "iters": 2,
+      "bpc": 2.6326474821255728
+    },
+    {
+      "T": 3,
+      "iters": 3,
+      "bpc": 2.0425139881873333
+    },
+    {
+      "T": 4,
+      "iters": 4,
+      "bpc": 1.9201552087619804
+    },
+    {
+      "T": 5,
+      "iters": 5,
+      "bpc": 1.9870003517638621
+    },
+    {
+      "T": 6,
+      "iters": 6,
+      "bpc": 2.153973923580528
+    }
+  ],
+  "adaptive": [
+    {
+      "eps": 0.3,
+      "iters": 2.8609755121638925,
+      "bpc": 2.150753340786733
+    },
+    {
+      "eps": 0.1,
+      "iters": 3.4588818421895007,
+      "bpc": 1.9689536198486088
+    },
+    {
+      "eps": 0.03,
+      "iters": 3.8191321222791292,
+      "bpc": 1.9263840204780316
+    },
+    {
+      "eps": 0.01,
+      "iters": 3.920134443021767,
+      "bpc": 1.9211937523141023
+    },
+    {
+      "eps": 0.003,
+      "iters": 3.964903769206146,
+      "bpc": 1.9201482774867964
+    }
+  ],
+  "flops_per_iteration": 1842176
+}

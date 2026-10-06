@@ -1,0 +1,82 @@
+{
+  "model": "tessera3-rand",
+  "params": 922880,
+  "train_minutes": 180.0,
+  "steps": 4465,
+  "sec_per_step": 2.225271701812744,
+  "flops_per_char": 11184128,
+  "test_chars": 1000000,
+  "test_bpc": 2.0153951208125904,
+  "sample_prompt": "n]]s, which only coincide with the earlier results for relative velocities that are reasonably small in comparison with the speed of light.\n\n==Einstein\u2019s general theory of relativity==\nEinstein\u2019s [[general relativity|general theory]] modifies the disti",
+  "sample": "nction of faction of the divide in relationship from non-scription space. In mechanically assembly high many of the play called ''aroot'' and ''wage'', group of the oxidation of a new as a train by discussion of the three southern and short added to the destroyal area to honor memory in the console for any over the world.\n\n==Evopy are coention==\nThe [[lungs]]\n\n=== East African empires of the first",
+  "fixed_T": [
+    {
+      "T": 1,
+      "iters": 1,
+      "bpc": 2.967806192225708
+    },
+    {
+      "T": 2,
+      "iters": 2,
+      "bpc": 2.046317893852869
+    },
+    {
+      "T": 3,
+      "iters": 3,
+      "bpc": 1.948798657215352
+    },
+    {
+      "T": 4,
+      "iters": 4,
+      "bpc": 1.927930892776955
+    },
+    {
+      "T": 5,
+      "iters": 5,
+      "bpc": 1.9274867115770513
+    },
+    {
+      "T": 6,
+      "iters": 6,
+      "bpc": 1.9367088115253512
+    },
+    {
+      "T": 7,
+      "iters": 7,
+      "bpc": 1.9516306534673322
+    },
+    {
+      "T": 8,
+      "iters": 8,
+      "bpc": 1.9703194060872113
+    }
+  ],
+  "adaptive": [
+    {
+      "eps": 0.3,
+      "iters": 2.561649727912932,
+      "bpc": 1.9724567095805003
+    },
+    {
+      "eps": 0.1,
+      "iters": 2.968624959987196,
+      "bpc": 1.9464847185110887
+    },
+    {
+      "eps": 0.03,
+      "iters": 3.4222951344430217,
+      "bpc": 1.9345714675137429
+    },
+    {
+      "eps": 0.01,
+      "iters": 4.066801376440461,
+      "bpc": 1.9329742723424688
+    },
+    {
+      "eps": 0.003,
+      "iters": 4.896997039052497,
+      "bpc": 1.935304650033739
+    }
+  ],
+  "flops_per_iteration": 1842176
+}

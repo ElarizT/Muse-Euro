@@ -202,6 +202,24 @@ class TesseraLM4(nn.Module):
         return F.log_softmax(self.head(self.lnr(self.post(s))), -1), used
 
 
+class RuleStack(nn.Module):
+    """Control: L DIFFERENT rule blocks applied once each (no sharing, no iteration)."""
+
+    def __init__(self, vocab=VOCAB, w=256, ff=1024, window=4, heads=4, L=4):
+        super().__init__()
+        self.w = w
+        self.embed = nn.Embedding(vocab, w)
+        self.blocks = nn.ModuleList(Rule(w, ff, window, heads) for _ in range(L))
+        self.lnr = nn.LayerNorm(w)
+        self.head = nn.Linear(w, vocab)
+
+    def forward(self, x):
+        s = self.embed(x)
+        for b in self.blocks:
+            s = b(s)
+        return self.head(self.lnr(s))
+
+
 def make(name):
     if name == "gpt":
         return Transformer(VOCAB, VOCAB, d=256, L=4, h=4, ff=1024, causal=True, rope=True)
@@ -209,6 +227,10 @@ def make(name):
         return TesseraLM(VOCAB)
     if name == "tessera3":          # FLOP-matched to gpt: 4 applications of one gpt-sized block
         return TesseraLM2(T=4, deep=False, conv=True)
+    if name == "gpt3":              # control: a 3-layer transformer
+        return Transformer(VOCAB, VOCAB, d=256, L=3, h=4, ff=1024, causal=True, rope=True)
+    if name == "rules4":            # control: 4 unshared rule blocks (tessera4's block, no sharing)
+        return RuleStack()
     if name == "tessera4":          # settle in the middle (unshared encode / decode steps)
         return TesseraLM4()
     if name == "tessera3-rand":     # same rule, trained at a random number of applications (2..6, mean 4)
@@ -228,6 +250,9 @@ def flops_per_char(m, T=None):
     if isinstance(m, TesseraLM4):
         block = 2 * sum(p.numel() for n, p in m.core.named_parameters() if not n.startswith("ln")) + 4 * CTX * m.w
         return (2 + (m.T if T is None else T)) * block + 2 * m.head.weight.numel()
+    if isinstance(m, RuleStack):
+        block = 2 * sum(p.numel() for n, p in m.blocks[0].named_parameters() if not n.startswith("ln")) + 4 * CTX * m.w
+        return len(m.blocks) * block + 2 * m.head.weight.numel()
     if isinstance(m, TesseraLM2):
         block = 2 * sum(p.numel() for n, p in m.named_parameters() if n.startswith(("link", "local", "mlp")))
         return (T or m.T) * (block + 4 * CTX * m.w) + 2 * m.head.weight.numel()
@@ -375,12 +400,14 @@ def train(name, minutes, log, data, B=32, seed=0, resume=None, eval_chars=250_00
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, choices=["gpt", "tessera1", "tessera2", "tessera2-final", "tessera3", "tessera3-rand",
-                                                  "tessera4"])
+                                                  "tessera4", "gpt3", "rules4"])
     ap.add_argument("--minutes", type=float, default=30)
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--tag", default="")
     ap.add_argument("--test_chars", type=int, default=1_000_000)
     ap.add_argument("--eval_only", action="store_true")
+    ap.add_argument("--extra_eval", action="store_true", help="add to an existing result: test BPC at "
+                    "each depth on --test_chars bytes, and BPC on the 200k bytes used for the adaptive curves")
     ap.add_argument("--steps", type=int, default=None, help="train for exactly this many steps "
                     "(instead of calibrating them to --minutes)")
     args = ap.parse_args()
@@ -388,6 +415,18 @@ def main():
     name = f"lm2_{args.model}{args.tag}"
     log = Logger(name)
     data = load_enwik8()
+    if args.extra_eval:
+        import json
+        res = json.load(open(os.path.join(ROOT, "results", f"{name}.json")))
+        m = make(args.model)
+        m.load_state_dict(torch.load(f"{CKPT}/{name}.pt"))
+        res["bpc_200k"] = bpc(m, data["test"], max_chars=200_000)
+        if isinstance(m, (TesseraLM2, TesseraLM4)):
+            res["test_bpc_at_T"] = {T: bpc(m, data["test"], max_chars=args.test_chars, T=T)
+                                    for T in range(max(1, m.T - 2), m.T + 1)}
+        log(f"extra eval: 200k {res['bpc_200k']:.4f}; at T {res.get('test_bpc_at_T')}")
+        save_json(f"{name}.json", res)
+        return
     if args.eval_only:
         m = make(args.model)
         m.load_state_dict(torch.load(f"{CKPT}/{name}.pt"))
