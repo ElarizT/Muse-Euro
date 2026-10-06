@@ -19,9 +19,17 @@ Models (all d = 256, 4 heads, MLP 1024, causal, RoPE links):
   gpt        transformer, 4 layers                          (7.5 MFLOP / byte)
   gpt8       transformer, 8 layers                          (twice the compute)
   rules4     Tessera's cell rule (window + link), 4 unshared copies
+  gpt-cot    the 4-layer transformer trained to reason the way LLMs do, by writing out its
+             steps: ?d=c=b=a=7 instead of ?d=7 (chains only; addition already writes its
+             answer digit by digit)
   hybrid     an unshared cell-rule block, ONE shared cell rule iterated T times, an unshared
              block. Trained at a random depth T ~ U{1..8} (mean 4.5); evaluated at fixed T,
              or adaptively: each byte iterates until its state settles.
+
+Cost is counted in block applications per problem: the problem's own bytes, plus every
+generated answer byte, times the blocks each byte goes through (4 or 8 for the transformers;
+2 + its own number of core iterations for the hybrid). One block application costs about
+1.8 MFLOP for every model here.
 
 Usage: python -m experiments.exp_lm3 --model gpt|gpt8|rules4|hybrid --steps N
 """
@@ -37,7 +45,8 @@ import torch
 import torch.nn.functional as F
 
 from experiments.common import CKPT, Logger, cosine_lr, save_json, seed_all
-from experiments.exp_lm2 import CTX, VOCAB, RuleStack, TesseraLM4, bpc, flops_per_char, load_enwik8
+from experiments.exp_lm2 import (CTX, VOCAB, RuleStack, TesseraLM4, bpc, flops_per_char, load_enwik8, score,
+                                 windows)
 from tessera.baselines import Transformer
 
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
@@ -46,6 +55,8 @@ EVAL_HOPS = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20]
 EVAL_DIGITS = list(range(1, 17))
 HYBRID_T = [2, 4, 8, 12, 16, 24, 32]
 ADAPT_EPS = [0.1, 0.03, 0.01]
+BLOCK_FLOPS = 2 * (4 * 256 * 256 + 2 * 256 * 1024) + 4 * CTX * 256   # one block, one byte
+COT = False   # set by main() for gpt-cot: chain answers write out every referent
 
 
 # --------------------------------------------------------------------------------------
@@ -58,7 +69,7 @@ def chain_problem(rng, lengths, queries=None, n_queries=4):
     (index of the answer byte in the text, answer, hops)."""
     names = rng.sample(LETTERS, sum(n + 1 for n in lengths))
     roots = rng.sample("0123456789", len(lengths))
-    chains, hops, value, heads, i = [], {}, {}, [], 0
+    chains, hops, value, heads, ref, i = [], {}, {}, [], {}, 0
     for n, r in zip(lengths, roots):
         vs = names[i:i + n + 1]
         i += n + 1
@@ -67,6 +78,7 @@ def chain_problem(rng, lengths, queries=None, n_queries=4):
         for h in range(1, n + 1):
             chain.append(f"{vs[h]}={vs[h - 1]}")
             hops[vs[h]], value[vs[h]] = h, r
+            ref[vs[h]] = vs[h - 1]
         chains.append(chain)
         heads.append(vs[-1])
     defs = []
@@ -77,8 +89,13 @@ def chain_problem(rng, lengths, queries=None, n_queries=4):
     s, out = ";".join(defs), []
     for q in qs:
         s += f"?{q}="
-        out.append((len(s), value[q], hops[q]))
-        s += value[q]
+        ans, v, path = value[q], q, []
+        while COT and v in ref:              # chain of thought: q = c = b = a = 7
+            v = ref[v]
+            path.append(v)
+        ans = "=".join(path + [ans])
+        out.append((len(s), ans, hops[q]))
+        s += ans
     return s + "\n", out
 
 
@@ -114,14 +131,14 @@ def problem_window(rng):
 
 def eval_window(rng, target):
     """Training-distribution problems as context, then the target problem at the end.
-    Returns the window and the answer spans shifted into it."""
+    Returns the window, the answer spans shifted into it, and where the problem starts."""
     text, spans = target
     prefix = ""
     while len(prefix) + len(text) < CTX + 1 + 40:
         prefix += train_problem(rng)[0]
     full = prefix + text
     cut = len(full) - (CTX + 1)
-    return full[cut:].encode(), [(p + len(prefix) - cut, a, h) for p, a, h in spans]
+    return full[cut:].encode(), [(p + len(prefix) - cut, a, h) for p, a, h in spans], len(prefix) - cut
 
 
 def eval_set(kind, size, n, seed):
@@ -143,7 +160,7 @@ def eval_set(kind, size, n, seed):
 # --------------------------------------------------------------------------------------
 
 def make(name):
-    if name == "gpt":
+    if name in ("gpt", "gpt-cot"):
         return Transformer(VOCAB, VOCAB, d=256, L=4, h=4, ff=1024, causal=True, rope=True)
     if name == "gpt8":
         return Transformer(VOCAB, VOCAB, d=256, L=8, h=4, ff=1024, causal=True, rope=True)
@@ -168,10 +185,12 @@ def lm_loss(m, x, y):
 @torch.no_grad()
 def problem_accuracy(m, items, T=None, eps=None, B=16):
     """Exact-match accuracy over problems (every answer byte is the arg-max, given the correct
-    earlier bytes, i.e. greedy decoding gets the whole answer right) and, for adaptive
-    settling, the mean number of core iterations at the answer bytes."""
+    earlier bytes, i.e. greedy decoding gets the whole answer right); for adaptive settling,
+    the mean number of core iterations at the answer bytes; and the mean cost per problem in
+    block applications (the problem's bytes and its generated answer bytes)."""
     m.eval()
-    right, iters, n_iters = 0, 0.0, 0
+    right, iters, n_iters, cost = 0, 0.0, 0, 0.0
+    depth = len(m.blocks) if hasattr(m, "blocks") else None
     for i in range(0, len(items), B):
         chunk = items[i:i + B]
         w = torch.tensor([list(c[0]) for c in chunk])
@@ -184,15 +203,21 @@ def problem_accuracy(m, items, T=None, eps=None, B=16):
         else:
             logp = m(x)
         pred = logp.argmax(-1)
-        for j, (_, spans) in enumerate(chunk):
+        for j, (_, spans, start) in enumerate(chunk):
             for p, ans, _ in spans:
                 ok = all(int(pred[j, p - 1 + k]) == ord(ch) for k, ch in enumerate(ans))
                 right += ok
+                lo, hi = start, p - 1 + len(ans)            # the byte positions that are run
                 if used is not None:
                     iters += float(used[j, p - 1:p - 1 + len(ans)].mean())
                     n_iters += 1
+                    cost += float((2 + used[j, lo:hi]).sum())
+                elif isinstance(m, TesseraLM4):
+                    cost += (2 + T) * (hi - lo)
+                else:
+                    cost += depth * (hi - lo)
     m.train()
-    return right / len(items), (iters / n_iters if n_iters else None)
+    return right / len(items), (iters / n_iters if n_iters else None), cost / len(items)
 
 
 def problem_curves(m, n_per=200, quick=False):
@@ -208,12 +233,29 @@ def problem_curves(m, n_per=200, quick=False):
     for name, T, eps in settings:
         res[name] = {"chain": {}, "add": {}}
         for h in hops:
-            acc, it = problem_accuracy(m, eval_set("chain", h, n_per, 1000 + h), T=T, eps=eps)
-            res[name]["chain"][h] = dict(acc=acc, iters=it)
+            acc, it, cost = problem_accuracy(m, eval_set("chain", h, n_per, 1000 + h), T=T, eps=eps)
+            res[name]["chain"][h] = dict(acc=acc, iters=it, cost=cost)
         for d in digits:
-            acc, it = problem_accuracy(m, eval_set("add", d, n_per, 2000 + d), T=T, eps=eps)
-            res[name]["add"][d] = dict(acc=acc, iters=it)
+            acc, it, cost = problem_accuracy(m, eval_set("add", d, n_per, 2000 + d), T=T, eps=eps)
+            res[name]["add"][d] = dict(acc=acc, iters=it, cost=cost)
     return res
+
+
+@torch.no_grad()
+def text_adaptive(m, data, max_chars, eps_list):
+    """Text BPC when every byte iterates the core until its state settles, and the mean number
+    of core iterations per byte (the hybrid's cost on ordinary text)."""
+    m.eval()
+    out = []
+    for eps in eps_list:
+        tot, n, used = 0.0, 0, 0.0
+        for x, y, lo in windows(data, max_chars=max_chars):
+            logp, u = m.adaptive(x, eps, T_max=max(HYBRID_T))
+            a, b, keep = score(logp, y, lo)
+            tot, n, used = tot + a, n + b, used + (u * keep).sum().item()
+        out.append(dict(eps=eps, bpc=tot / n / math.log(2), iters=used / n))
+    m.train()
+    return out
 
 
 def summary(curves, key):
@@ -284,7 +326,7 @@ def train(name, steps, log, data, B=32, n_prob=12, seed=0, resume=None, lr=6e-4)
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True, choices=["gpt", "gpt8", "rules4", "hybrid"])
+    ap.add_argument("--model", required=True, choices=["gpt", "gpt8", "rules4", "hybrid", "gpt-cot"])
     ap.add_argument("--steps", type=int, default=6000)
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--tag", default="")
@@ -292,6 +334,8 @@ def main():
     ap.add_argument("--n_eval", type=int, default=200, help="test problems per length")
     ap.add_argument("--eval_only", action="store_true")
     args = ap.parse_args()
+    global COT
+    COT = args.model.endswith("-cot")
     torch.set_num_threads(args.threads)
     name = f"lm3_{args.model}{args.tag}"
     log = Logger(name)
@@ -311,8 +355,12 @@ def main():
         res["flops_fixed_part"] = flops_per_char(m, T=0)
         res["flops_per_iteration"] = flops_per_char(m, T=1) - flops_per_char(m, T=0)
         res["text_test_bpc"] = {T: bpc(m, data["test"], max_chars=500_000, T=T) for T in (2, 4, 8)}
+        res["text_200k_fixed"] = {T: bpc(m, data["test"], max_chars=200_000, T=T) for T in (1, 2, 4, 8)}
+        res["text_200k_adaptive"] = text_adaptive(m, data["test"], 200_000, ADAPT_EPS)
     else:
         res["text_test_bpc"] = bpc(m, data["test"], max_chars=500_000)
+        res["text_200k"] = bpc(m, data["test"], max_chars=200_000)
+    res["block_flops"] = BLOCK_FLOPS
     log(f"text test (500k bytes): {res['text_test_bpc']}")
     res["curves"] = problem_curves(m, n_per=args.n_eval)
     for k in res["curves"]:
