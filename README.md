@@ -131,23 +131,23 @@ parameters (1.579 vs 1.595 bits per character). On enwik8 the runs are longer (4
 steps, about three hours each) and matched in compute per byte (7.5 MFLOP) and data. The
 controls separate the parts of the design:
 
-| enwik8, equal compute and data | parameters | test bits per byte (lower is better) |
+| enwik8, equal compute and data | parameters | test bits per byte (lower is better; two seeds where shown) |
 |---|---|---|
-| Transformer, 4 layers | 3.29M | 1.846 |
-| **Tessera's cell rule, 4 unshared copies** (local window + content-addressed link) | 3.30M | **1.674** |
+| Transformer, 4 layers | 3.29M | 1.846 / 1.845 |
+| **Tessera's cell rule, 4 unshared copies** (local window + content-addressed link) | 3.30M | **1.674 / 1.718** |
 | Settle in the middle: unshared first and last block, one rule iterated between | 2.50M | 1.864 |
-| Control: 3 unshared cell rules (same parameters, ¾ of the compute) | 2.50M | 1.854 |
+| Control: 3 unshared cell rules (same parameters, ¾ of the compute) | 2.50M | 1.854 / 1.794 |
 | **One rule**, applied 4 times | **0.92M** | 1.999 |
-| One rule + a 33.6M-entry hashed n-gram Library | 0.92M + lookups | 1.983 |
+| One rule + a 33.6M-parameter hashed n-gram Library | 0.92M + lookups | 1.983 |
 
 * **Tessera's topology helps on text.** Every cell reads a fixed window of its neighbours
   and a learned link to distant cells. A stack of these rules beats the transformer by
-  0.17 bits per byte at equal compute. Short causal convolutions are known to help
-  language models (Primer, canon layers); this is that effect.
+  0.13–0.17 bits per byte at equal compute, on both seeds. Short causal convolutions are
+  known to help language models (Primer, canon layers); this is that effect.
 * **Settling does not, at this scale.** Iterating one rule saves parameters and spends
   compute, and next-byte prediction rewards the opposite trade. A single rule trails by
   0.15. Sharing only the middle blocks ties the transformer, but three unshared blocks do
-  as well with less compute.
+  better, on both seeds, with less compute.
 * **What settling does give.** Trained at a random depth, the rule *settles* on text:
   extra iterations stop hurting. Each byte can then stop on its own, saving 5–12% of the
   iterations.
@@ -243,8 +243,8 @@ tasks where LLMs are known to be weak, and now on three public benchmarks. There
 * it beats a fixed-depth model with the same structure on Sudoku;
 * it matches a step-count-oracle baseline on CLRS-30 graph algorithms, or certifies every
   answer, but not yet both;
-* on text, its cell rule beats an equal-compute transformer (enwik8, 1.674 vs 1.846 bits
-  per byte), but iterating one rule does not pay for itself there.
+* on text, its cell rule beats an equal-compute transformer (enwik8, 1.70 vs 1.85 bits
+  per byte over two seeds), but iterating one rule does not pay for itself there.
 
 It is **not yet a language model**. Whether
 "masked settling" can match autoregressive pretraining on open text is the central open

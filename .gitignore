@@ -18,5 +18,3 @@ results/interrupted/
 checkpoints/lm2_*.pt
 results/*.stdout
 scripts/seed_queue.sh
-# enwik8 second-seed runs in progress
-results/lm2_*_long_s1.log

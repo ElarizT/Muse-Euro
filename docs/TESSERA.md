@@ -991,12 +991,12 @@ last one.
 for the same 180 minutes, 4,082 and 4,465 steps). Iterated models are scored at the depth
 that matches the transformer's compute.
 
-| Model | parameters | MFLOP / byte | test BPC |
+| Model | parameters | MFLOP / byte | test BPC (two seeds where shown) |
 |---|---|---|---|
-| Transformer, 4 layers | 3.29M | 7.5 | 1.846 |
-| **Tessera's cell rule, 4 unshared copies** (window + link in every block) | 3.30M | 7.5 | **1.674** |
+| Transformer, 4 layers | 3.29M | 7.5 | 1.846 / 1.845 |
+| **Tessera's cell rule, 4 unshared copies** (window + link in every block) | 3.30M | 7.5 | **1.674 / 1.718** |
 | Control: transformer, 3 layers | 2.50M | 5.6 | 1.895 |
-| Control: Tessera's cell rule, 3 unshared copies | 2.50M | 5.7 | 1.854 |
+| Control: Tessera's cell rule, 3 unshared copies | 2.50M | 5.7 | 1.854 / 1.794 |
 | v3: **one** rule, applied 4 times | 0.92M | 7.5 | 1.999 |
 | v3 trained at a random depth (2–6), run 4 times | 0.92M | 7.5 | 2.006 |
 | v4: settle in the middle (encode, shared rule × 2, decode) | 2.50M | 7.5 | 1.864 |
@@ -1009,16 +1009,16 @@ that matches the transformer's compute.
 
 1. **Tessera's cell rule is a much better block for text than a transformer block.** A
    cell reads its neighbourhood through a fixed window and distant cells through
-   content-addressed links. Four unshared copies of that rule reach **1.674** test BPC,
-   against 1.846 for the transformer, at equal parameters, compute and data (one run each; second seeds are in progress).
+   content-addressed links. Four unshared copies of that rule reach **1.674 and 1.718**
+   test BPC over two seeds, against 1.846 and 1.845 for the transformer, at equal
+   parameters, compute and data.
    The rule is a transformer block plus a 4-cell causal window, a depthwise convolution.
    The gain agrees with earlier findings that short causal convolutions help language
    models (Primer, So et al., 2021; H3, Fu et al., 2023; canon layers, Allen-Zhu, 2025).
-   So this is Tessera's *topology* paying off, not its settling. Most of the gain comes
-   from the fourth copy. It is worth 0.18 BPC (1.854 → 1.674), while a fourth transformer
-   layer is worth 0.05 (1.895 → 1.846). The gap between three and four copies opens
-   between steps 500 and 2,000, as if four layers of this kind let the model learn
-   something that three cannot. We have not identified what.
+   So this is Tessera's *topology* paying off, not its settling. The fourth copy is worth
+   0.08–0.18 BPC over the two seeds; a fourth transformer layer is worth 0.05. Cell-rule
+   stacks also vary more between seeds (by 0.04–0.06 BPC) than the transformer does
+   (0.001).
 2. **Iterating one rule does not pay for itself on text.** Settling trades parameters for
    iterations. On text at this scale, parameters per FLOP are what matter, so the trade
    runs the wrong way.
@@ -1029,8 +1029,8 @@ that matches the transformer's compute.
    * Sharing only the middle two of four blocks (v4, the prelude–core–coda layout of
      recurrent-depth LLMs, Geiping et al., 2025) recovers most of that: 1.864, within
      0.02 of the transformer with 24% fewer parameters. But three unshared blocks, with
-     v4's parameters and a quarter less compute, reach 1.854. The extra shared
-     iteration buys nothing.
+     v4's parameters and a quarter less compute, reach 1.854 and 1.794 over two seeds.
+     The extra shared iteration buys nothing.
 3. **Random-depth training makes a rule settle on text.** v3 trained at depth 4 overshoots.
    On the first 200k test bytes it scores 1.920 at four iterations, 1.987 at five and
    2.154 at six. The same rule trained at a random depth of 2–6 costs 0.007 BPC at four
@@ -1118,8 +1118,8 @@ on text that needs reasoning.
   sparsity; at our scale, on that task, it is paid for in accuracy.
 * **On text, Tessera's topology helps and its settling does not.** On enwik8, at equal
   compute and data, a stack of Tessera's cell rules (a local window plus a
-  content-addressed link in every block) beats a transformer: 1.674 vs 1.846 bits per
-  byte. Iterating one shared rule instead trades parameters for compute. Next-byte
+  content-addressed link in every block) beats a transformer: 1.70 vs 1.85 bits per byte,
+  averaged over two seeds. Iterating one shared rule instead trades parameters for compute. Next-byte
   prediction rewards the opposite trade, so the pure settling model trails by 0.15 BPC.
   Sharing only the middle blocks ties the transformer, but no better than not sharing.
   Random-depth training makes the rule settle on text, and per-byte adaptive depth then
@@ -1162,7 +1162,7 @@ stage:
 * **Not a language model yet, and settling is not what helps on text.** Our language
   models are small: 3–37M parameters trained on 36M bytes on one CPU core.
   * What helps is the cell rule: on enwik8 a stack of cell rules beats an equal-compute
-    transformer by 0.17 bits per byte.
+    transformer by 0.15 bits per byte (two seeds).
   * What does not help is iterating one rule. At equal compute a single shared rule
     trails by 0.15, and the gap widens slowly with training, as the Stage 2 falsifier
     warns. Sharing only the middle blocks ties the transformer but loses to not sharing.
