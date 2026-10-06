@@ -1,0 +1,171 @@
+{
+  "model": "gpt-cot",
+  "params": 3290880,
+  "steps": 4000,
+  "n_prob": 16,
+  "ans_w": 10.0,
+  "pretrained": true,
+  "train_seconds": 13738.289358377457,
+  "flops_per_byte": 7471104,
+  "text_test_bpc": 1.789730121051295,
+  "text_200k": 1.7751277400917023,
+  "block_flops": 1835008,
+  "curves": {
+    "default": {
+      "chain": {
+        "1": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 218.72
+        },
+        "2": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 250.24
+        },
+        "3": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 270.88
+        },
+        "4": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 293.28
+        },
+        "5": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 321.92
+        },
+        "6": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 351.28
+        },
+        "7": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 370.4
+        },
+        "8": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 384.32
+        },
+        "10": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 424.08
+        },
+        "12": {
+          "acc": 0.995,
+          "iters": null,
+          "cost": 460.8
+        },
+        "14": {
+          "acc": 0.98,
+          "iters": null,
+          "cost": 494.16
+        },
+        "16": {
+          "acc": 0.98,
+          "iters": null,
+          "cost": 516.96
+        },
+        "18": {
+          "acc": 0.97,
+          "iters": null,
+          "cost": 546.4
+        },
+        "20": {
+          "acc": 0.915,
+          "iters": null,
+          "cost": 576.0
+        }
+      },
+      "add": {
+        "1": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 21.62
+        },
+        "2": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 34.48
+        },
+        "3": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 46.34
+        },
+        "4": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 58.4
+        },
+        "5": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 70.38
+        },
+        "6": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 82.34
+        },
+        "7": {
+          "acc": 0.995,
+          "iters": null,
+          "cost": 94.36
+        },
+        "8": {
+          "acc": 0.99,
+          "iters": null,
+          "cost": 106.3
+        },
+        "9": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 118.52
+        },
+        "10": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 130.26
+        },
+        "11": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 142.38
+        },
+        "12": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 154.3
+        },
+        "13": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 166.26
+        },
+        "14": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 178.32
+        },
+        "15": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 190.22
+        },
+        "16": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 202.38
+        }
+      }
+    }
+  }
+}
