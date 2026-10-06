@@ -441,10 +441,10 @@ def rechain(m, res, n_per=200):
 
 def summary(curves, key):
     c = curves[key]
-    ch = lambda lo, hi: sum(v["acc"] for h, v in c["chain"].items() if lo <= h <= hi) / max(
-        1, sum(1 for h in c["chain"] if lo <= h <= hi))
-    ad = lambda lo, hi: sum(v["acc"] for h, v in c["add"].items() if lo <= h <= hi) / max(
-        1, sum(1 for h in c["add"] if lo <= h <= hi))
+    ch = lambda lo, hi: sum(v["acc"] for h, v in c["chain"].items() if lo <= int(h) <= hi) / max(
+        1, sum(1 for h in c["chain"] if lo <= int(h) <= hi))          # keys are str once read from JSON
+    ad = lambda lo, hi: sum(v["acc"] for h, v in c["add"].items() if lo <= int(h) <= hi) / max(
+        1, sum(1 for h in c["add"] if lo <= int(h) <= hi))
     return (f"chains <=8 hops {ch(1, 8):.2f}, >8 hops {ch(9, 99):.2f} | "
             f"addition <=8 digits {ad(1, 8):.2f}, >8 digits {ad(9, 99):.2f}")
 
