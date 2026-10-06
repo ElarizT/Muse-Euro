@@ -20,3 +20,4 @@ results/*.stdout
 # round-3 pilots and in-progress logs
 results/lm3_*_pilot.*
 checkpoints/lm3_*.pt
+results/lm3_*.log
