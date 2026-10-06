@@ -274,11 +274,11 @@ def train(name, steps, log, data, B=32, n_prob=12, seed=0, resume=None, lr=6e-4)
             c = problem_curves(m, n_per=40, quick=True)
             log(f"it {it} loss {loss.item() / math.log(2):.3f} | valid(100k) {v:.4f} bpc | "
                 f"{summary(c, next(iter(c)))}  [{time.time() - t0:.0f}s]")
-            if resume:
-                torch.save(dict(model=m.state_dict(), opt=opt.state_dict(), gen=gen.get_state(),
-                                prng=prng.getstate(), torch_rng=torch.get_rng_state(), it=it,
-                                elapsed=time.time() - t0), resume + ".tmp")
-                os.replace(resume + ".tmp", resume)
+        if resume and (it % 200 == 0 or it % every == 0 or it == steps - 1):   # restarts happen
+            torch.save(dict(model=m.state_dict(), opt=opt.state_dict(), gen=gen.get_state(),
+                            prng=prng.getstate(), torch_rng=torch.get_rng_state(), it=it,
+                            elapsed=time.time() - t0), resume + ".tmp")
+            os.replace(resume + ".tmp", resume)
     return m, time.time() - t0
 
 
