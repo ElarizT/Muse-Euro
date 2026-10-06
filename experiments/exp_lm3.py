@@ -1,13 +1,16 @@
 """Language, round 3: reasoning inside text. Does settling let a language model do long
 computations when they appear in its text, beyond the lengths it was trained on?
 
-Every model is a byte-level language model trained on ONE stream: enwik8 text, with 1/4 of
+Every model is a byte-level language model trained on ONE stream: enwik8 text, with 3/8 of
 the windows replaced by reasoning problems written as plain text:
 
-  variable chains   k=3;c=b;a=7;d=c;b=a;x=5;...?d=7?k=3     (definitions in random order;
-                    3 chains with distinct root digits, so a guess is right 1 time in 3;
-                    answering ?d needs one lookup per hop: d -> c -> b -> a -> 7)
-  addition          48213+90577=138790                       (ordinary written order)
+  variable chains   a=7;x=5;b=a;c=b;y=x;d=c;...?d=7?y=5     (each chain is defined in order,
+                    like a program, and the chains are interleaved; 3 chains with distinct
+                    root digits, so a guess is right 1 time in 3; the value of d needs one
+                    lookup per hop: d -> c -> b -> a -> 7)
+  addition          31284+77509=097831                       (48213 + 90577 = 138790 with every
+                    number written least-significant digit first, the format that makes
+                    addition learnable for an autoregressive model)
 
 Training problems are short: chains of at most 8 hops, numbers of at most 8 digits. The test
 asks for chains of up to 20 hops and numbers of up to 16 digits. Text is scored on enwik8.
@@ -49,22 +52,27 @@ ADAPT_EPS = [0.1, 0.03, 0.01]
 # Problems written as text
 # --------------------------------------------------------------------------------------
 
-def chain_problem(rng, lengths, queries=None, n_queries=2):
-    """Chains of variables; chain i has lengths[i] links and a root digit. Returns the text
-    and, per query, (index of the answer byte in the text, answer, hops)."""
+def chain_problem(rng, lengths, queries=None, n_queries=4):
+    """Chains of variables; chain i has lengths[i] links and a root digit. Each chain is
+    defined in order; the chains are interleaved at random. Returns the text and, per query,
+    (index of the answer byte in the text, answer, hops)."""
     names = rng.sample(LETTERS, sum(n + 1 for n in lengths))
     roots = rng.sample("0123456789", len(lengths))
-    defs, hops, value, heads, i = [], {}, {}, [], 0
+    chains, hops, value, heads, i = [], {}, {}, [], 0
     for n, r in zip(lengths, roots):
         vs = names[i:i + n + 1]
         i += n + 1
-        defs.append(f"{vs[0]}={r}")
+        chain = [f"{vs[0]}={r}"]
         hops[vs[0]], value[vs[0]] = 0, r
         for h in range(1, n + 1):
-            defs.append(f"{vs[h]}={vs[h - 1]}")
+            chain.append(f"{vs[h]}={vs[h - 1]}")
             hops[vs[h]], value[vs[h]] = h, r
+        chains.append(chain)
         heads.append(vs[-1])
-    rng.shuffle(defs)
+    defs = []
+    while any(chains):                       # random interleaving that keeps each chain's order
+        c = rng.choices([c for c in chains if c], weights=[len(c) for c in chains if c])[0]
+        defs.append(c.pop(0))
     qs = [heads[0]] if queries == "head" else rng.sample(sorted(hops), n_queries)
     s, out = ";".join(defs), []
     for q in qs:
@@ -84,8 +92,9 @@ def train_chain_lengths(rng):
 def add_problem(rng, na, nb):
     a = rng.randint(10 ** (na - 1) if na > 1 else 0, 10 ** na - 1)
     b = rng.randint(10 ** (nb - 1) if nb > 1 else 0, 10 ** nb - 1)
-    s = f"{a}+{b}="
-    return s + str(a + b) + "\n", [(len(s), str(a + b) + "\n", max(na, nb))]
+    s = f"{str(a)[::-1]}+{str(b)[::-1]}="                 # least-significant digit first
+    ans = str(a + b)[::-1] + "\n"
+    return s + ans, [(len(s), ans, max(na, nb))]
 
 
 def train_problem(rng):
@@ -221,7 +230,7 @@ def summary(curves, key):
 # Training
 # --------------------------------------------------------------------------------------
 
-def train(name, steps, log, data, B=32, n_prob=8, seed=0, resume=None, lr=6e-4):
+def train(name, steps, log, data, B=32, n_prob=12, seed=0, resume=None, lr=6e-4):
     seed_all(seed)
     tr = data["train"]
     m = make(name)
@@ -276,10 +285,10 @@ def train(name, steps, log, data, B=32, n_prob=8, seed=0, resume=None, lr=6e-4):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, choices=["gpt", "gpt8", "rules4", "hybrid"])
-    ap.add_argument("--steps", type=int, default=4000)
+    ap.add_argument("--steps", type=int, default=6000)
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--tag", default="")
-    ap.add_argument("--n_prob", type=int, default=8, help="problem windows per batch of 32")
+    ap.add_argument("--n_prob", type=int, default=12, help="problem windows per batch of 32")
     ap.add_argument("--n_eval", type=int, default=200, help="test problems per length")
     ap.add_argument("--eval_only", action="store_true")
     args = ap.parse_args()
