@@ -125,26 +125,44 @@ one network:
 
 ![CLRS-30](results/figures/bench_clrs.png)
 
-**Penn Treebank, character level**: four models trained side by side, one CPU core and 60
-minutes each, at matched FLOPs per character:
+**Language: Penn Treebank characters, then enwik8 bytes.** On PTB, after one hour on one
+CPU core each, a single rule applied four times edged a transformer with three times its
+parameters (1.579 vs 1.595 bits per character). On enwik8 the runs are longer (4,370
+steps, about three hours each) and matched in compute per byte (7.5 MFLOP) and data. The
+controls separate the parts of the design:
 
-| | params | test BPC (lower is better) |
+| enwik8, equal compute and data | parameters | test bits per byte (lower is better) |
 |---|---|---|
-| Transformer (GPT-style) | 3.19M | 1.595 |
-| **Tessera-C**: one rule applied 4×, local window + one attention link | **1.11M** | **1.579** |
-| Tessera-D (discrete) | 1.11M | 1.632 |
-| Tessera-C, local window only | 0.87M | 1.523 |
+| Transformer, 4 layers | 3.29M | 1.846 |
+| **Tessera's cell rule, 4 unshared copies** (local window + content-addressed link) | 3.30M | **1.674** |
+| Settle in the middle: unshared first and last block, one rule iterated between | 2.50M | 1.864 |
+| Control: 3 unshared cell rules (same parameters, ¾ of the compute) | 2.50M | 1.854 |
+| **One rule**, applied 4 times | **0.92M** | 1.999 |
+| One rule + a 33.6M-entry hashed n-gram Library | 0.92M + lookups | 1.983 |
 
-At equal compute, the settling model edges the transformer with a third of the parameters.
-But the cheapest, purely local model wins: at this budget (2.5–4 passes over PTB) short-range
-statistics dominate. **This says nothing yet about language modelling at scale.**
+* **Tessera's topology helps on text.** Every cell reads a fixed window of its neighbours
+  and a learned link to distant cells. A stack of these rules beats the transformer by
+  0.17 bits per byte at equal compute. Short causal convolutions are known to help
+  language models (Primer, canon layers); this is that effect.
+* **Settling does not, at this scale.** Iterating one rule saves parameters and spends
+  compute, and next-byte prediction rewards the opposite trade. A single rule trails by
+  0.15. Sharing only the middle blocks ties the transformer, but three unshared blocks do
+  as well with less compute.
+* **What settling does give.** Trained at a random depth, the rule *settles* on text:
+  extra iterations stop hurting. Each byte can then stop on its own, saving 5–12% of the
+  iterations.
+* **Samples** read like Wikipedia markup with English-like phrases, not coherent text.
+  That is expected at 1.7–2.0 bits per byte after 0.4 epochs on a CPU. Try
+  `python -m experiments.exp_lm2 --model rules4 --tag _long --generate "Your text"`.
 
-![PTB](results/figures/bench_lm.png)
+![enwik8](results/figures/bench_lm2.png)
 
 **What the experiments do *not* show** (details in [§8.5](docs/TESSERA.md#85-what-the-experiments-establish-and-what-they-do-not)):
 
 - **Not yet a language model.** Tessera is not yet a replacement for LLMs on open-ended
-  text.
+  text. On text its cell rule helps but settling does not pay; a language Tessera should
+  be a hybrid, with unshared cell rules for text and a settling core for long computation
+  ([§9.3](docs/TESSERA.md#93-language-modelling)).
 - **Discreteness doesn't buy accuracy.** A continuous-state twin of the same network
   extrapolates just as well. Discreteness buys *certified halting* and *exact*
   event-driven compute.
@@ -171,6 +189,8 @@ experiments/
   exp_sudoku.py            Sudoku: Tessera (free / monotone / continuous), transformers, search
   sudoku_data.py           Sudoku splits from the tdoku collections
   exp_lm.py                Penn Treebank character-level LM, equal FLOPs and wall-clock
+  exp_lm2.py               enwik8 byte-level LMs: Tessera-LM v1-v4, cell-rule stacks, the
+                           Library (hashed n-grams), adaptive settling, text generation
   make_benchmarks.py       benchmark tables and figures -> results/BENCHMARKS.md
   exp_addition.py          addition: Tessera-D/-C, transformers, rule extraction, long runs
   exp_addition_ablation.py three discrete recipes compared
@@ -209,6 +229,7 @@ python -m experiments.exp_sudoku --model tessera-c --regime mix   # also: tesser
 CLRS_PATH=<dir with dm-clrs + jax> python -m experiments.clrs_data
 scripts/run_clrs.sh && scripts/finish_clrs.sh                      # 31 jobs, 4 at a time
 MINUTES=60 scripts/run_lm.sh                                       # four LMs side by side
+scripts/run_lm2.sh                                                 # enwik8 (needs enwik8.zip)
 python -m experiments.make_benchmarks
 ```
 
@@ -222,7 +243,8 @@ tasks where LLMs are known to be weak, and now on three public benchmarks. There
 * it beats a fixed-depth model with the same structure on Sudoku;
 * it matches a step-count-oracle baseline on CLRS-30 graph algorithms, or certifies every
   answer, but not yet both;
-* at small scale it keeps pace with a transformer on character-level language modelling.
+* on text, its cell rule beats an equal-compute transformer (enwik8, 1.674 vs 1.846 bits
+  per byte), but iterating one rule does not pay for itself there.
 
 It is **not yet a language model**. Whether
 "masked settling" can match autoregressive pretraining on open text is the central open

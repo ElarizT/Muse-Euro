@@ -89,8 +89,9 @@ With reconsideration (best-first search over the model's beliefs; verifier = the
 | Transformer, 4 layers | 3.29M | 7.5 | 4,370 | 1.768 | **1.846** |  |
 | Tessera's cell rule, 4 unshared copies | 3.30M | 7.5 | 4,370 | 1.601 | **1.674** |  |
 | Control: transformer, 3 layers | 2.50M | 5.6 | 4,370 | 1.817 | **1.895** |  |
+| Control: cell rule, 3 unshared copies | 2.50M | 5.7 | 4,370 | 1.774 | **1.854** |  |
 | v3: one rule, applied 4 times | 0.92M | 7.5 | 4,082 | 1.920 | **1.999** |  |
 | v3 trained at a random depth (2-6), run 4 times | 0.92M | 7.5 | 4,465 | 1.928 | **2.006** |  |
 | v4: settle in the middle (encode, shared rule x 2, decode) | 2.50M | 7.5 | 4,370 | 1.785 | **1.864** |  |
-| Transformer + Library | 3.29M + 33.6M lookup | 7.6 | 4,370 |  | **1.831** |  |
-| v3 random depth + Library, run 4 times | 0.92M + 33.6M lookup | 7.6 | 4,370 | 1.905 | **** |  |
+| Transformer + Library | 3.29M + 33.6M lookup | 7.6 | 4,370 | 1.754 | **1.831** |  |
+| v3 random depth + Library, run 4 times | 0.92M + 33.6M lookup | 7.6 | 4,370 | 1.905 | **1.983** |  |

@@ -17,7 +17,6 @@ results/*_runner.txt
 results/interrupted/
 checkpoints/lm2_*.pt
 results/*.stdout
-# enwik8 3-hour runs in progress (added with git add -f when finished)
-results/lm2_*_long.log
 scripts/seed_queue.sh
+# enwik8 second-seed runs in progress
 results/lm2_*_long_s1.log
