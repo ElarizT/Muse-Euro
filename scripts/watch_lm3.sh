@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Watch the round-3 runs: print each new evaluation line, relaunch a run that died (at most
-# 3 times per watch), and exit when all five have written their results.
+# 3 times per watch), and exit when all have written their results.
 cd "$(dirname "$0")/.."
-MODELS="gpt gpt8 rules4 hybrid gpt-cot"
+MODELS="gpt gpt8 rules4 hybrid hybrid2 gpt-cot"
 declare -A n relaunch
 for m in $MODELS; do n[$m]=$(wc -l < results/lm3_$m.log 2>/dev/null || echo 0); relaunch[$m]=0; done
 while true; do
@@ -23,9 +23,8 @@ while true; do
       fi
     fi
   done
-  if [ -f results/lm3_gpt.json ] && [ -f results/lm3_gpt8.json ] && [ -f results/lm3_rules4.json ] && \
-     [ -f results/lm3_hybrid.json ] && [ -f results/lm3_gpt-cot.json ]; then
-    echo "all five runs finished"; exit 0
-  fi
+  done_all=1
+  for m in $MODELS; do [ -f results/lm3_$m.json ] || done_all=0; done
+  if [ "$done_all" = 1 ]; then echo "all runs finished"; exit 0; fi
   sleep 60
 done

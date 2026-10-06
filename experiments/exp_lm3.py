@@ -25,6 +25,9 @@ Models (all d = 256, 4 heads, MLP 1024, causal, RoPE links):
   hybrid     an unshared cell-rule block, ONE shared cell rule iterated T times, an unshared
              block. Trained at a random depth T ~ U{1..8} (mean 4.5); evaluated at fixed T,
              or adaptively: each byte iterates until its state settles.
+  hybrid2    the 4-block cell-rule stack with ONE shared settling core in its middle: two
+             unshared blocks, the core iterated T times, two unshared blocks (T = 0 is the
+             plain stack). Trained at T ~ U{0..6}.
 
 Cost is counted in block applications per problem: the problem's own bytes, plus every
 generated answer byte, times the blocks each byte goes through (4 or 8 for the transformers;
@@ -45,8 +48,10 @@ import torch
 import torch.nn.functional as F
 
 from experiments.common import CKPT, Logger, cosine_lr, save_json, seed_all
-from experiments.exp_lm2 import (CTX, VOCAB, RuleStack, TesseraLM4, bpc, flops_per_char, load_enwik8, score,
-                                 windows)
+import torch.nn as nn
+
+from experiments.exp_lm2 import (CTX, VOCAB, Rule, RuleStack, TesseraLM4, bpc, flops_per_char, load_enwik8,
+                                 score, windows)
 from tessera.baselines import Transformer
 
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
@@ -164,6 +169,65 @@ def eval_set(kind, size, n, seed):
 # Models
 # --------------------------------------------------------------------------------------
 
+class CellStackCore(TesseraLM4):
+    """Tessera's cell rule as a 4-block stack with ONE shared settling core in the middle: two
+    unshared blocks, the core iterated T times, two unshared blocks. With T = 0 it is the plain
+    cell-rule stack; each byte can also iterate the core until its own state settles."""
+    fixed_blocks = 4
+    eval_T = [0, 2, 4, 8, 12, 16, 24, 32]
+    text_T = (0, 2, 4, 8)
+
+    def __init__(self, w=256, ff=1024, window=4, heads=4, T=0, T_range=(0, 6), T_adapt=32):
+        nn.Module.__init__(self)
+        self.w, self.T, self.T_range, self.T_adapt = w, T, T_range, T_adapt
+        self.embed = nn.Embedding(VOCAB, w)
+        self.pre = nn.ModuleList(Rule(w, ff, window, heads) for _ in range(2))
+        self.core = Rule(w, ff, window, heads)
+        self.post = nn.ModuleList(Rule(w, ff, window, heads) for _ in range(2))
+        self.lnr = nn.LayerNorm(w)
+        self.head = nn.Linear(w, VOCAB)
+
+    def encode(self, x):
+        s = self.embed(x)
+        for b in self.pre:
+            s = b(s)
+        return s
+
+    def decode(self, s):
+        for b in self.post:
+            s = b(s)
+        return self.head(self.lnr(s))
+
+    def forward(self, x, T=None):
+        s = self.encode(x)
+        for _ in range(self.T if T is None else T):
+            s = self.core(s)
+        return self.decode(s)
+
+    @torch.no_grad()
+    def adaptive(self, x, eps, T_max=None):
+        s = self.encode(x)
+        active = torch.ones(x.shape, dtype=torch.bool)
+        used = torch.zeros(x.shape)
+        for _ in range(T_max or self.T_adapt):
+            new = self.core(s)
+            change = (new - s).norm(dim=-1) / new.norm(dim=-1).clamp_min(1e-6)
+            s = torch.where(active.unsqueeze(-1), new, s)
+            used += active.float()
+            active = active & (change >= eps)
+            if not active.any():
+                break
+        return F.log_softmax(self.decode(s), -1), used
+
+
+def model_flops(m, T=None):
+    """Multiply-adds x2 per byte (see exp_lm2.flops_per_char), for every model here."""
+    if hasattr(m, "fixed_blocks"):
+        block = 2 * sum(p.numel() for n, p in m.core.named_parameters() if not n.startswith("ln")) + 4 * CTX * m.w
+        return (m.fixed_blocks + (m.T if T is None else T)) * block + 2 * m.head.weight.numel()
+    return flops_per_char(m, T)
+
+
 def make(name):
     if name in ("gpt", "gpt-cot"):
         return Transformer(VOCAB, VOCAB, d=256, L=4, h=4, ff=1024, causal=True, rope=True)
@@ -173,6 +237,8 @@ def make(name):
         return RuleStack()
     if name == "hybrid":
         return TesseraLM4(T=2, T_range=(1, 8), T_adapt=32)
+    if name == "hybrid2":
+        return CellStackCore()
     raise ValueError(name)
 
 
@@ -189,7 +255,7 @@ def lm_loss(m, x, y, wt):
 
 INIT = {  # language models pretrained on enwik8 in round 2 (experiments/exp_lm2.py, 4,370 steps)
     "gpt": "lm2_gpt_long.pt", "gpt-cot": "lm2_gpt_long.pt", "gpt8": "lm2_gpt_long.pt",
-    "rules4": "lm2_rules4_long.pt", "hybrid": "lm2_tessera4_long.pt",
+    "rules4": "lm2_rules4_long.pt", "hybrid": "lm2_tessera4_long.pt", "hybrid2": "lm2_rules4_long.pt",
 }
 
 
@@ -199,6 +265,18 @@ def init_pretrained(name, m):
         sd = {(f"blocks.{2 * int(k.split('.')[1]) + r}." + k.split(".", 2)[2] if k.startswith("blocks.") else k):
               (torch.zeros_like(v) if r and k.split(".", 2)[2].startswith(("proj.", "mlp.2.")) else v)
               for k, v in sd.items() for r in ((0, 1) if k.startswith("blocks.") else (0,))}
+    if name == "hybrid2":   # the stack's blocks 0-1 before the core, 2-3 after; the core starts as a
+        new = {}            # copy of block 1 with its outputs zeroed, so T core iterations change nothing
+        for k, v in sd.items():
+            if k.startswith("blocks."):
+                i, rest = int(k.split(".")[1]), k.split(".", 2)[2]
+                new[(f"pre.{i}." if i < 2 else f"post.{i - 2}.") + rest] = v
+                if i == 1:
+                    zero = rest.startswith(("link.out.", "local.", "mlp.2."))
+                    new["core." + rest] = torch.zeros_like(v) if zero else v.clone()
+            else:
+                new[k] = v
+        sd = new
     m.load_state_dict(sd)
 
 
@@ -235,9 +313,9 @@ def problem_accuracy(m, items, T=None, eps=None, B=16):
                 if used is not None:
                     iters += float(used[j, p - 1:p - 1 + len(ans)].mean())
                     n_iters += 1
-                    cost += float((2 + used[j, lo:hi]).sum())
+                    cost += float((getattr(m, "fixed_blocks", 2) + used[j, lo:hi]).sum())
                 elif isinstance(m, TesseraLM4):
-                    cost += (2 + T) * (hi - lo)
+                    cost += (getattr(m, "fixed_blocks", 2) + T) * (hi - lo)
                 else:
                     cost += depth * (hi - lo)
     m.train()
@@ -248,7 +326,8 @@ def problem_curves(m, n_per=200, quick=False):
     """Accuracy against chain hops and against number of digits (several settings for the hybrid)."""
     settings = [("default", None, None)]
     if isinstance(m, TesseraLM4):
-        settings = [(f"T{T}", T, None) for T in HYBRID_T] + [(f"eps{e}", None, e) for e in ADAPT_EPS]
+        settings = [(f"T{T}", T, None) for T in getattr(m, "eval_T", HYBRID_T)] + \
+                   [(f"eps{e}", None, e) for e in ADAPT_EPS]
         if quick:
             settings = [("T8", 8, None)]
     hops = [h for h in EVAL_HOPS if h <= TRAIN_HOPS] if quick else EVAL_HOPS
@@ -331,7 +410,7 @@ def train(name, steps, log, data, B=32, n_prob=16, ans_w=10.0, seed=0, resume=No
         log(f"resumed at it {start} of {steps}")
     else:
         log(f"{name}: {sum(p.numel() for p in m.parameters()) / 1e6:.2f}M params, "
-            f"{flops_per_char(m) / 1e6:.1f} MFLOP/byte at its default depth, {steps} steps, "
+            f"{model_flops(m) / 1e6:.1f} MFLOP/byte at its default depth, {steps} steps, "
             f"{'from the enwik8 model ' + INIT[name] if pretrained else 'from scratch'}")
     t0, last_save = time.time() - t_prev, time.time()
     every = max(100, steps // 10)
@@ -360,7 +439,7 @@ def train(name, steps, log, data, B=32, n_prob=16, ans_w=10.0, seed=0, resume=No
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True, choices=["gpt", "gpt8", "rules4", "hybrid", "gpt-cot"])
+    ap.add_argument("--model", required=True, choices=["gpt", "gpt8", "rules4", "hybrid", "hybrid2", "gpt-cot"])
     ap.add_argument("--steps", type=int, default=4000)
     ap.add_argument("--scratch", action="store_true", help="train from scratch instead of from the "
                     "round-2 enwik8 language models")
@@ -389,12 +468,14 @@ def main():
         os.remove(resume)
         res = dict(model=args.model, params=sum(p.numel() for p in m.parameters()), steps=args.steps,
                    n_prob=args.n_prob, ans_w=args.ans_w, pretrained=not args.scratch,
-                   train_seconds=secs, flops_per_byte=flops_per_char(m))
+                   train_seconds=secs, flops_per_byte=model_flops(m))
     if isinstance(m, TesseraLM4):
-        res["flops_fixed_part"] = flops_per_char(m, T=0)
-        res["flops_per_iteration"] = flops_per_char(m, T=1) - flops_per_char(m, T=0)
-        res["text_test_bpc"] = {T: bpc(m, data["test"], max_chars=500_000, T=T) for T in (2, 4, 8)}
-        res["text_200k_fixed"] = {T: bpc(m, data["test"], max_chars=200_000, T=T) for T in (1, 2, 4, 8)}
+        res["flops_fixed_part"] = model_flops(m, T=0)
+        res["flops_per_iteration"] = model_flops(m, T=1) - model_flops(m, T=0)
+        res["text_test_bpc"] = {T: bpc(m, data["test"], max_chars=500_000, T=T)
+                                for T in getattr(m, "text_T", (2, 4, 8))}
+        res["text_200k_fixed"] = {T: bpc(m, data["test"], max_chars=200_000, T=T)
+                                  for T in sorted({1, 2, 4, 8} | set(getattr(m, "text_T", ())))}
         res["text_200k_adaptive"] = text_adaptive(m, data["test"], 200_000, ADAPT_EPS)
     else:
         res["text_test_bpc"] = bpc(m, data["test"], max_chars=500_000)
