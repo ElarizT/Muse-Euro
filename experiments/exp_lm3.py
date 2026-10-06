@@ -1,0 +1,315 @@
+"""Language, round 3: reasoning inside text. Does settling let a language model do long
+computations when they appear in its text, beyond the lengths it was trained on?
+
+Every model is a byte-level language model trained on ONE stream: enwik8 text, with 1/4 of
+the windows replaced by reasoning problems written as plain text:
+
+  variable chains   k=3;c=b;a=7;d=c;b=a;x=5;...?d=7?k=3     (definitions in random order;
+                    3 chains with distinct root digits, so a guess is right 1 time in 3;
+                    answering ?d needs one lookup per hop: d -> c -> b -> a -> 7)
+  addition          48213+90577=138790                       (ordinary written order)
+
+Training problems are short: chains of at most 8 hops, numbers of at most 8 digits. The test
+asks for chains of up to 20 hops and numbers of up to 16 digits. Text is scored on enwik8.
+
+Models (all d = 256, 4 heads, MLP 1024, causal, RoPE links):
+  gpt        transformer, 4 layers                          (7.5 MFLOP / byte)
+  gpt8       transformer, 8 layers                          (twice the compute)
+  rules4     Tessera's cell rule (window + link), 4 unshared copies
+  hybrid     an unshared cell-rule block, ONE shared cell rule iterated T times, an unshared
+             block. Trained at a random depth T ~ U{1..8} (mean 4.5); evaluated at fixed T,
+             or adaptively: each byte iterates until its state settles.
+
+Usage: python -m experiments.exp_lm3 --model gpt|gpt8|rules4|hybrid --steps N
+"""
+from __future__ import annotations
+
+import argparse
+import math
+import os
+import random
+import time
+
+import torch
+import torch.nn.functional as F
+
+from experiments.common import CKPT, Logger, cosine_lr, save_json, seed_all
+from experiments.exp_lm2 import CTX, VOCAB, RuleStack, TesseraLM4, bpc, flops_per_char, load_enwik8
+from tessera.baselines import Transformer
+
+LETTERS = "abcdefghijklmnopqrstuvwxyz"
+TRAIN_HOPS, TRAIN_DIGITS = 8, 8
+EVAL_HOPS = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20]
+EVAL_DIGITS = list(range(1, 17))
+HYBRID_T = [2, 4, 8, 12, 16, 24, 32]
+ADAPT_EPS = [0.1, 0.03, 0.01]
+
+
+# --------------------------------------------------------------------------------------
+# Problems written as text
+# --------------------------------------------------------------------------------------
+
+def chain_problem(rng, lengths, queries=None, n_queries=2):
+    """Chains of variables; chain i has lengths[i] links and a root digit. Returns the text
+    and, per query, (index of the answer byte in the text, answer, hops)."""
+    names = rng.sample(LETTERS, sum(n + 1 for n in lengths))
+    roots = rng.sample("0123456789", len(lengths))
+    defs, hops, value, heads, i = [], {}, {}, [], 0
+    for n, r in zip(lengths, roots):
+        vs = names[i:i + n + 1]
+        i += n + 1
+        defs.append(f"{vs[0]}={r}")
+        hops[vs[0]], value[vs[0]] = 0, r
+        for h in range(1, n + 1):
+            defs.append(f"{vs[h]}={vs[h - 1]}")
+            hops[vs[h]], value[vs[h]] = h, r
+        heads.append(vs[-1])
+    rng.shuffle(defs)
+    qs = [heads[0]] if queries == "head" else rng.sample(sorted(hops), n_queries)
+    s, out = ";".join(defs), []
+    for q in qs:
+        s += f"?{q}="
+        out.append((len(s), value[q], hops[q]))
+        s += value[q]
+    return s + "\n", out
+
+
+def train_chain_lengths(rng):
+    while True:
+        ls = [rng.randint(1, TRAIN_HOPS) for _ in range(3)]
+        if sum(n + 1 for n in ls) <= len(LETTERS):
+            return ls
+
+
+def add_problem(rng, na, nb):
+    a = rng.randint(10 ** (na - 1) if na > 1 else 0, 10 ** na - 1)
+    b = rng.randint(10 ** (nb - 1) if nb > 1 else 0, 10 ** nb - 1)
+    s = f"{a}+{b}="
+    return s + str(a + b) + "\n", [(len(s), str(a + b) + "\n", max(na, nb))]
+
+
+def train_problem(rng):
+    if rng.random() < 0.5:
+        return chain_problem(rng, train_chain_lengths(rng))
+    return add_problem(rng, rng.randint(1, TRAIN_DIGITS), rng.randint(1, TRAIN_DIGITS))
+
+
+def problem_window(rng):
+    """CTX + 1 bytes of back-to-back training problems, starting at a random offset."""
+    s = ""
+    while len(s) < CTX + 1 + 120:
+        s += train_problem(rng)[0]
+    off = rng.randrange(0, 100)
+    return s[off:off + CTX + 1].encode()
+
+
+def eval_window(rng, target):
+    """Training-distribution problems as context, then the target problem at the end.
+    Returns the window and the answer spans shifted into it."""
+    text, spans = target
+    prefix = ""
+    while len(prefix) + len(text) < CTX + 1 + 40:
+        prefix += train_problem(rng)[0]
+    full = prefix + text
+    cut = len(full) - (CTX + 1)
+    return full[cut:].encode(), [(p + len(prefix) - cut, a, h) for p, a, h in spans]
+
+
+def eval_set(kind, size, n, seed):
+    rng = random.Random(seed)
+    out = []
+    for _ in range(n):
+        if kind == "chain":
+            rest = len(LETTERS) - (size + 1)            # distractors: two chains of >= 1 link
+            ls = [size, rng.randint(1, min(TRAIN_HOPS, rest // 2 - 1)), 0]
+            ls[2] = rng.randint(1, min(TRAIN_HOPS, rest - ls[1] - 2))
+            out.append(eval_window(rng, chain_problem(rng, ls, queries="head")))
+        else:
+            out.append(eval_window(rng, add_problem(rng, size, size)))
+    return out
+
+
+# --------------------------------------------------------------------------------------
+# Models
+# --------------------------------------------------------------------------------------
+
+def make(name):
+    if name == "gpt":
+        return Transformer(VOCAB, VOCAB, d=256, L=4, h=4, ff=1024, causal=True, rope=True)
+    if name == "gpt8":
+        return Transformer(VOCAB, VOCAB, d=256, L=8, h=4, ff=1024, causal=True, rope=True)
+    if name == "rules4":
+        return RuleStack()
+    if name == "hybrid":
+        return TesseraLM4(T=2, T_range=(1, 8), T_adapt=32)
+    raise ValueError(name)
+
+
+def lm_loss(m, x, y):
+    if isinstance(m, TesseraLM4):
+        return m.loss(x, y)
+    lg = m(x)
+    return F.cross_entropy(lg.reshape(-1, VOCAB), y.reshape(-1))
+
+
+# --------------------------------------------------------------------------------------
+# Evaluation
+# --------------------------------------------------------------------------------------
+
+@torch.no_grad()
+def problem_accuracy(m, items, T=None, eps=None, B=16):
+    """Exact-match accuracy over problems (every answer byte is the arg-max, given the correct
+    earlier bytes, i.e. greedy decoding gets the whole answer right) and, for adaptive
+    settling, the mean number of core iterations at the answer bytes."""
+    m.eval()
+    right, iters, n_iters = 0, 0.0, 0
+    for i in range(0, len(items), B):
+        chunk = items[i:i + B]
+        w = torch.tensor([list(c[0]) for c in chunk])
+        x = w[:, :CTX]
+        used = None
+        if eps is not None:
+            logp, used = m.adaptive(x, eps, T_max=max(HYBRID_T))
+        elif isinstance(m, TesseraLM4):
+            logp = m(x, T=T)
+        else:
+            logp = m(x)
+        pred = logp.argmax(-1)
+        for j, (_, spans) in enumerate(chunk):
+            for p, ans, _ in spans:
+                ok = all(int(pred[j, p - 1 + k]) == ord(ch) for k, ch in enumerate(ans))
+                right += ok
+                if used is not None:
+                    iters += float(used[j, p - 1:p - 1 + len(ans)].mean())
+                    n_iters += 1
+    m.train()
+    return right / len(items), (iters / n_iters if n_iters else None)
+
+
+def problem_curves(m, n_per=200, quick=False):
+    """Accuracy against chain hops and against number of digits (several settings for the hybrid)."""
+    settings = [("default", None, None)]
+    if isinstance(m, TesseraLM4):
+        settings = [(f"T{T}", T, None) for T in HYBRID_T] + [(f"eps{e}", None, e) for e in ADAPT_EPS]
+        if quick:
+            settings = [("T8", 8, None)]
+    hops = [h for h in EVAL_HOPS if h <= TRAIN_HOPS] if quick else EVAL_HOPS
+    digits = [d for d in EVAL_DIGITS if d <= TRAIN_DIGITS] if quick else EVAL_DIGITS
+    res = {}
+    for name, T, eps in settings:
+        res[name] = {"chain": {}, "add": {}}
+        for h in hops:
+            acc, it = problem_accuracy(m, eval_set("chain", h, n_per, 1000 + h), T=T, eps=eps)
+            res[name]["chain"][h] = dict(acc=acc, iters=it)
+        for d in digits:
+            acc, it = problem_accuracy(m, eval_set("add", d, n_per, 2000 + d), T=T, eps=eps)
+            res[name]["add"][d] = dict(acc=acc, iters=it)
+    return res
+
+
+def summary(curves, key):
+    c = curves[key]
+    ch = lambda lo, hi: sum(v["acc"] for h, v in c["chain"].items() if lo <= h <= hi) / max(
+        1, sum(1 for h in c["chain"] if lo <= h <= hi))
+    ad = lambda lo, hi: sum(v["acc"] for h, v in c["add"].items() if lo <= h <= hi) / max(
+        1, sum(1 for h in c["add"] if lo <= h <= hi))
+    return (f"chains <=8 hops {ch(1, 8):.2f}, >8 hops {ch(9, 99):.2f} | "
+            f"addition <=8 digits {ad(1, 8):.2f}, >8 digits {ad(9, 99):.2f}")
+
+
+# --------------------------------------------------------------------------------------
+# Training
+# --------------------------------------------------------------------------------------
+
+def train(name, steps, log, data, B=32, n_prob=8, seed=0, resume=None, lr=6e-4):
+    seed_all(seed)
+    tr = data["train"]
+    m = make(name)
+    gen = torch.Generator().manual_seed(seed)
+    prng = random.Random(seed)
+
+    def batch():
+        ix = torch.randint(0, len(tr) - CTX - 1, (B - n_prob,), generator=gen)
+        rows = [tr[i:i + CTX + 1].long() for i in ix]
+        rows += [torch.tensor(list(problem_window(prng))) for _ in range(n_prob)]
+        w = torch.stack(rows)
+        return w[:, :CTX], w[:, 1:]
+
+    opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=0.1, betas=(0.9, 0.95))
+    start, t_prev = 0, 0.0
+    if resume and os.path.exists(resume):
+        ck = torch.load(resume, weights_only=False)
+        m.load_state_dict(ck["model"])
+        opt.load_state_dict(ck["opt"])
+        gen.set_state(ck["gen"])
+        prng.setstate(ck["prng"])
+        torch.set_rng_state(ck["torch_rng"])
+        start, t_prev = ck["it"] + 1, ck["elapsed"]
+        log(f"resumed at it {start} of {steps}")
+    else:
+        log(f"{name}: {sum(p.numel() for p in m.parameters()) / 1e6:.2f}M params, "
+            f"{flops_per_char(m) / 1e6:.1f} MFLOP/byte at its default depth, {steps} steps")
+    t0 = time.time() - t_prev
+    every = max(100, steps // 8)
+    for it in range(start, steps):
+        for g in opt.param_groups:
+            g["lr"] = cosine_lr(it, steps, lr, warmup=100)
+        x, y = batch()
+        loss = lm_loss(m, x, y)
+        opt.zero_grad()
+        loss.backward()
+        torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
+        opt.step()
+        if it % every == 0 or it == steps - 1:
+            v = bpc(m, data["valid"], max_chars=100_000)
+            c = problem_curves(m, n_per=40, quick=True)
+            log(f"it {it} loss {loss.item() / math.log(2):.3f} | valid(100k) {v:.4f} bpc | "
+                f"{summary(c, next(iter(c)))}  [{time.time() - t0:.0f}s]")
+            if resume:
+                torch.save(dict(model=m.state_dict(), opt=opt.state_dict(), gen=gen.get_state(),
+                                prng=prng.getstate(), torch_rng=torch.get_rng_state(), it=it,
+                                elapsed=time.time() - t0), resume + ".tmp")
+                os.replace(resume + ".tmp", resume)
+    return m, time.time() - t0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--model", required=True, choices=["gpt", "gpt8", "rules4", "hybrid"])
+    ap.add_argument("--steps", type=int, default=4000)
+    ap.add_argument("--threads", type=int, default=1)
+    ap.add_argument("--tag", default="")
+    ap.add_argument("--n_prob", type=int, default=8, help="problem windows per batch of 32")
+    ap.add_argument("--n_eval", type=int, default=200, help="test problems per length")
+    ap.add_argument("--eval_only", action="store_true")
+    args = ap.parse_args()
+    torch.set_num_threads(args.threads)
+    name = f"lm3_{args.model}{args.tag}"
+    log = Logger(name)
+    data = load_enwik8()
+    if args.eval_only:
+        m = make(args.model)
+        m.load_state_dict(torch.load(f"{CKPT}/{name}.pt"))
+        res = dict(model=args.model)
+    else:
+        resume = f"{CKPT}/resume_{name}.pt"
+        m, secs = train(args.model, args.steps, log, data, n_prob=args.n_prob, resume=resume)
+        torch.save(m.state_dict(), f"{CKPT}/{name}.pt")
+        os.remove(resume)
+        res = dict(model=args.model, params=sum(p.numel() for p in m.parameters()), steps=args.steps,
+                   n_prob=args.n_prob, train_seconds=secs, flops_per_byte=flops_per_char(m))
+    if isinstance(m, TesseraLM4):
+        res["flops_fixed_part"] = flops_per_char(m, T=0)
+        res["flops_per_iteration"] = flops_per_char(m, T=1) - flops_per_char(m, T=0)
+        res["text_test_bpc"] = {T: bpc(m, data["test"], max_chars=500_000, T=T) for T in (2, 4, 8)}
+    else:
+        res["text_test_bpc"] = bpc(m, data["test"], max_chars=500_000)
+    log(f"text test (500k bytes): {res['text_test_bpc']}")
+    res["curves"] = problem_curves(m, n_per=args.n_eval)
+    for k in res["curves"]:
+        log(f"{k}: {summary(res['curves'], k)}")
+    save_json(f"{name}.json", res)
+
+
+if __name__ == "__main__":
+    main()
