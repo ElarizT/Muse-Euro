@@ -252,6 +252,7 @@ LM2_RUNS = [  # (results tag, label, colour)
     ("tessera3-rand_long", "Tessera-LM v3, random depth 2-6", S3),
     ("tessera4_long", "Tessera-LM v4, settle in the middle", S4),
     ("gpt3_long", "Control: transformer, 3 layers", MUTED), ("rules4_long", "Control: 4 unshared rule blocks", INK2),
+    ("rules3_long", "Control: 3 unshared rule blocks", S3),
     ("gpt-lib_long", "Transformer + Library", S2), ("tessera3-rand-lib_long", "Tessera-LM v3 (random depth) + Library", S1),
 ]
 REF_T = {"tessera3_long": 4, "tessera4_long": 2}   # each model's own (FLOP-matched) depth; others: 6

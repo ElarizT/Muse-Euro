@@ -1,0 +1,78 @@
+{
+  "model": "tessera4",
+  "params": 2504960,
+  "train_minutes": 30,
+  "steps": 4370,
+  "sec_per_step": 2.3299769957860312,
+  "flops_per_char": 7499776,
+  "test_chars": 1000000,
+  "test_bpc": 1.8642842280996104,
+  "sample_prompt": "n]]s, which only coincide with the earlier results for relative velocities that are reasonably small in comparison with the speed of light.\n\n==Einstein\u2019s general theory of relativity==\nEinstein\u2019s [[general relativity|general theory]] modifies the disti",
+  "sample": "nction of facing work and the [[Polygrophical physics]] and when the partner of the [[Paralities|political problem]] became was tradioided.\n\n=== See also ===\n\nDivine de to [[Death national trains]] and [[Saint Transportation|Strike Archive Transiteration]] of the [[Armenian Roman Army]] and the composition of the details (the outcome time)\n\nThe first successor of [[Arabic Mark]] and [[Arthur Angli",
+  "fixed_T": [
+    {
+      "T": 1,
+      "iters": 1,
+      "bpc": 1.8190963586506104
+    },
+    {
+      "T": 2,
+      "iters": 2,
+      "bpc": 1.7850432141916346
+    },
+    {
+      "T": 3,
+      "iters": 3,
+      "bpc": 1.794330380395692
+    },
+    {
+      "T": 4,
+      "iters": 4,
+      "bpc": 1.8314763269611622
+    },
+    {
+      "T": 5,
+      "iters": 5,
+      "bpc": 1.8962893934270926
+    }
+  ],
+  "adaptive": [
+    {
+      "eps": 0.5,
+      "iters": 1.969085107234315,
+      "bpc": 1.7856705487670017
+    },
+    {
+      "eps": 0.3,
+      "iters": 2.8235285291293213,
+      "bpc": 1.7984242360385032
+    },
+    {
+      "eps": 0.2,
+      "iters": 3.9964138524327786,
+      "bpc": 1.8314045514001474
+    },
+    {
+      "eps": 0.1,
+      "iters": 4.0,
+      "bpc": 1.8314763269611622
+    },
+    {
+      "eps": 0.05,
+      "iters": 4.0,
+      "bpc": 1.8314763269611622
+    },
+    {
+      "eps": 0.02,
+      "iters": 4.0,
+      "bpc": 1.8314763269611622
+    },
+    {
+      "eps": 0.01,
+      "iters": 4.0,
+      "bpc": 1.8314763269611622
+    }
+  ],
+  "flops_per_iteration": 1842176,
+  "flops_fixed_part": 3815424
+}

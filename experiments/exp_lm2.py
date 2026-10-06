@@ -286,6 +286,8 @@ def make(name):
         return Transformer(VOCAB, VOCAB, d=256, L=3, h=4, ff=1024, causal=True, rope=True)
     if name == "rules4":            # control: 4 unshared rule blocks (tessera4's block, no sharing)
         return RuleStack()
+    if name == "rules3":            # control: 3 unshared rule blocks (tessera4's parameters, no iteration)
+        return RuleStack(L=3)
     if name == "gpt-lib":           # the transformer + the Library
         return GPTLib()
     if name == "tessera3-rand-lib": # the random-depth rule + the same Library
@@ -474,7 +476,7 @@ def train(name, minutes, log, data, B=32, seed=0, resume=None, eval_chars=250_00
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, choices=["gpt", "tessera1", "tessera2", "tessera2-final", "tessera3", "tessera3-rand",
-                                                  "tessera4", "gpt3", "rules4", "gpt-lib",
+                                                  "tessera4", "gpt3", "rules4", "rules3", "gpt-lib",
                                                   "tessera3-rand-lib"])
     ap.add_argument("--minutes", type=float, default=30)
     ap.add_argument("--threads", type=int, default=1)

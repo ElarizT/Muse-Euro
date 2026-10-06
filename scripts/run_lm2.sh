@@ -15,7 +15,7 @@ for m in gpt tessera3 tessera3-rand; do
   python3 -m experiments.exp_lm2 --model $m --minutes 180 --threads 1 --tag _long > results/lm2_${m}_long.stdout 2>&1 &
 done
 wait
-for m in tessera4 gpt3 rules4; do
+for m in tessera4 gpt3 rules4 rules3; do
   python3 -m experiments.exp_lm2 --model $m --steps 4370 --threads 1 --tag _long > results/lm2_${m}_long.stdout 2>&1 &
 done
 wait
@@ -24,6 +24,6 @@ for m in gpt-lib tessera3-rand-lib; do
   python3 -m experiments.exp_lm2 --model $m --steps 4370 --threads 1 --tag _long > results/lm2_${m}_long.stdout 2>&1 &
 done
 wait
-for m in gpt gpt3 rules4 tessera3 tessera3-rand tessera4 gpt-lib tessera3-rand-lib; do
+for m in gpt gpt3 rules4 rules3 tessera3 tessera3-rand tessera4 gpt-lib tessera3-rand-lib; do
   python3 -m experiments.exp_lm2 --model $m --tag _long --extra_eval --threads 1
 done
