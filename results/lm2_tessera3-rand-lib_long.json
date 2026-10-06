@@ -1,0 +1,82 @@
+{
+  "model": "tessera3-rand-lib",
+  "params": 34542848,
+  "train_minutes": 30,
+  "steps": 4370,
+  "sec_per_step": 2.861152728398641,
+  "flops_per_char": 11315200,
+  "test_chars": 1000000,
+  "test_bpc": 1.9871524441326973,
+  "sample_prompt": "n]]s, which only coincide with the earlier results for relative velocities that are reasonably small in comparison with the speed of light.\n\n==Einstein\u2019s general theory of relativity==\nEinstein\u2019s [[general relativity|general theory]] modifies the disti",
+  "sample": "nction of farma source of the [[South Stein]].\n\n====Times can be responsed in the dates====\nIn [[China]] and in the play and a stripolitical picks in a group. Dissue of the original with a training degree and the Bradhaness categories are reader to the book for a cuns that provinces in case with the government of determinity to power the most of the [[lumpsyria]] and in the [[Cambridge of the Pari",
+  "fixed_T": [
+    {
+      "T": 1,
+      "iters": 1,
+      "bpc": 2.4909542994627607
+    },
+    {
+      "T": 2,
+      "iters": 2,
+      "bpc": 1.9898287410045477
+    },
+    {
+      "T": 3,
+      "iters": 3,
+      "bpc": 1.9218722113198854
+    },
+    {
+      "T": 4,
+      "iters": 4,
+      "bpc": 1.9051856855659328
+    },
+    {
+      "T": 5,
+      "iters": 5,
+      "bpc": 1.9036629824447664
+    },
+    {
+      "T": 6,
+      "iters": 6,
+      "bpc": 1.9095397401692946
+    },
+    {
+      "T": 7,
+      "iters": 7,
+      "bpc": 1.9199008250611531
+    },
+    {
+      "T": 8,
+      "iters": 8,
+      "bpc": 1.9333219855887755
+    }
+  ],
+  "adaptive": [
+    {
+      "eps": 0.3,
+      "iters": 2.283840829065301,
+      "bpc": 1.9550833833318855
+    },
+    {
+      "eps": 0.1,
+      "iters": 2.6733554737516005,
+      "bpc": 1.928260682832584
+    },
+    {
+      "eps": 0.03,
+      "iters": 3.1859895166453267,
+      "bpc": 1.9132352364277239
+    },
+    {
+      "eps": 0.01,
+      "iters": 3.7875470150448143,
+      "bpc": 1.9084673285868234
+    },
+    {
+      "eps": 0.003,
+      "iters": 4.6449763924455825,
+      "bpc": 1.908410021589307
+    }
+  ],
+  "flops_per_iteration": 1973248
+}
