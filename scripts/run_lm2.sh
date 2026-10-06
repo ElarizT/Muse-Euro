@@ -24,8 +24,8 @@ for m in gpt-lib tessera3-rand-lib; do
   python3 -m experiments.exp_lm2 --model $m --steps 4370 --threads 1 --tag _long > results/lm2_${m}_long.stdout 2>&1 &
 done
 wait
-# A second seed for the transformer and the 4-block rule stack
-for m in gpt rules4; do
+# A second seed for the transformer and the 4- and 3-block rule stacks
+for m in gpt rules4 rules3; do
   python3 -m experiments.exp_lm2 --model $m --steps 4370 --threads 1 --seed 1 --tag _long_s1 > results/lm2_${m}_long_s1.stdout 2>&1 &
 done
 wait
