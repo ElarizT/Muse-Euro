@@ -13,7 +13,9 @@ the windows replaced by reasoning problems written as plain text:
                     addition learnable for an autoregressive model)
 
 Training problems are short: chains of at most 8 hops, numbers of at most 8 digits. The test
-asks for chains of up to 20 hops and numbers of up to 16 digits. Text is scored on enwik8.
+asks for chains of up to 12 hops (two chains of equal length, so a guess is right half the
+time; 26 single-letter names allow no longer) and numbers of up to 16 digits. Text is scored
+on enwik8.
 
 Models (all d = 256, 4 heads, MLP 1024, causal, RoPE links):
   gpt        transformer, 4 layers                          (7.5 MFLOP / byte)
@@ -59,8 +61,9 @@ from experiments.exp_lm2 import (CTX, VOCAB, Rule, RuleStack, TesseraLM4, bpc, f
 from tessera.baselines import Transformer, rope_cache
 
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
+ROOT_RES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "results")
 TRAIN_HOPS, TRAIN_DIGITS = 8, 8
-EVAL_HOPS = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12, 14, 16, 18, 20]
+EVAL_HOPS = [1, 2, 3, 4, 5, 6, 7, 8, 10, 12]
 EVAL_DIGITS = list(range(1, 17))
 HYBRID_T = [2, 4, 8, 12, 16, 24, 32]
 ADAPT_EPS = [0.1, 0.03, 0.01]
@@ -168,11 +171,9 @@ def eval_set(kind, size, n, seed):
     rng = random.Random(seed)
     out = []
     for _ in range(n):
-        if kind == "chain":
-            rest = len(LETTERS) - (size + 1)            # distractors: two chains of >= 1 link
-            ls = [size, rng.randint(1, min(TRAIN_HOPS, rest // 2 - 1)), 0]
-            ls[2] = rng.randint(1, min(TRAIN_HOPS, rest - ls[1] - 2))
-            out.append(eval_window(rng, chain_problem(rng, ls, queries="head")))
+        if kind == "chain":     # two chains of EQUAL length: neither length nor the order of
+            # definition tells the queried chain apart, so a guess is right exactly half the time
+            out.append(eval_window(rng, chain_problem(rng, [size, size], queries="head")))
         else:
             out.append(eval_window(rng, add_problem(rng, size, size)))
     return out
@@ -423,6 +424,21 @@ def text_adaptive(m, data, max_chars, eps_list):
     return out
 
 
+def rechain(m, res, n_per=200):
+    """Recompute the chain curves only (on the current, shortcut-free test set) into res."""
+    settings = [("default", None, None)]
+    if isinstance(m, TesseraLM4):
+        settings = [(f"T{T}", T, None) for T in getattr(m, "eval_T", HYBRID_T)] + \
+                   [(f"eps{e}", None, e) for e in ADAPT_EPS]
+    for name, T, eps in settings:
+        res["curves"].setdefault(name, {"chain": {}, "add": {}})["chain"] = {}
+        for h in EVAL_HOPS:
+            acc, it, cost = problem_accuracy(m, eval_set("chain", h, n_per, 1000 + h), T=T, eps=eps)
+            res["curves"][name]["chain"][h] = dict(acc=acc, iters=it, cost=cost)
+    res["chain_test"] = "two chains of equal length; a guess is right half the time"
+    return res
+
+
 def summary(curves, key):
     c = curves[key]
     ch = lambda lo, hi: sum(v["acc"] for h, v in c["chain"].items() if lo <= h <= hi) / max(
@@ -514,12 +530,24 @@ def main():
     ap.add_argument("--n_prob", type=int, default=16, help="problem windows per batch of 32")
     ap.add_argument("--n_eval", type=int, default=200, help="test problems per length")
     ap.add_argument("--eval_only", action="store_true")
+    ap.add_argument("--rechain", action="store_true", help="recompute only the chain results of a finished "
+                    "run on the shortcut-free test set")
     args = ap.parse_args()
     global COT
     COT = args.model.endswith("-cot")
     torch.set_num_threads(args.threads)
     name = f"lm3_{args.model}{args.tag}"
     log = Logger(name)
+    if args.rechain:
+        import json
+        res = json.load(open(os.path.join(ROOT_RES, f"{name}.json")))
+        m = make(args.model)
+        m.load_state_dict(torch.load(f"{CKPT}/{name}.pt"))
+        res = rechain(m, res, n_per=args.n_eval)
+        for k in res["curves"]:
+            log(f"rechain {k}: {summary(res['curves'], k)}")
+        save_json(f"{name}.json", res)
+        return
     data = load_enwik8()
     if args.eval_only:
         m = make(args.model)
