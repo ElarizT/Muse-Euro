@@ -14,74 +14,54 @@
     "default": {
       "chain": {
         "1": {
-          "acc": 1.0,
+          "acc": 0.99,
           "iters": null,
-          "cost": 218.72
+          "cost": 80.0
         },
         "2": {
-          "acc": 1.0,
+          "acc": 0.995,
           "iters": null,
-          "cost": 250.24
+          "cost": 120.0
         },
         "3": {
-          "acc": 1.0,
+          "acc": 0.995,
           "iters": null,
-          "cost": 270.88
+          "cost": 160.0
         },
         "4": {
           "acc": 1.0,
           "iters": null,
-          "cost": 293.28
+          "cost": 200.0
         },
         "5": {
           "acc": 1.0,
           "iters": null,
-          "cost": 321.92
+          "cost": 240.0
         },
         "6": {
           "acc": 1.0,
           "iters": null,
-          "cost": 351.28
+          "cost": 280.0
         },
         "7": {
           "acc": 1.0,
           "iters": null,
-          "cost": 370.4
+          "cost": 320.0
         },
         "8": {
           "acc": 1.0,
           "iters": null,
-          "cost": 384.32
+          "cost": 360.0
         },
         "10": {
           "acc": 1.0,
           "iters": null,
-          "cost": 424.08
+          "cost": 440.0
         },
         "12": {
           "acc": 0.995,
           "iters": null,
-          "cost": 460.8
-        },
-        "14": {
-          "acc": 0.98,
-          "iters": null,
-          "cost": 494.16
-        },
-        "16": {
-          "acc": 0.98,
-          "iters": null,
-          "cost": 516.96
-        },
-        "18": {
-          "acc": 0.97,
-          "iters": null,
-          "cost": 546.4
-        },
-        "20": {
-          "acc": 0.915,
-          "iters": null,
-          "cost": 576.0
+          "cost": 520.0
         }
       },
       "add": {
@@ -167,5 +147,6 @@
         }
       }
     }
-  }
+  },
+  "chain_test": "two chains of equal length; a guess is right half the time"
 }
