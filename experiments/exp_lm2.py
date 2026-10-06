@@ -58,6 +58,57 @@ def load_enwik8():
 
 
 # --------------------------------------------------------------------------------------
+# The Library: knowledge outside the rule (docs/TESSERA.md 4.5)
+# --------------------------------------------------------------------------------------
+
+class Library(nn.Module):
+    """Hashed n-gram memory: every byte looks up the n-grams that END at it (n in ns) in large
+    tables and adds the projected entries to its embedding. Parameters without multiply-adds
+    (except a small projection per table); the same Library is given to every model it is
+    tested with."""
+
+    P = 2_147_483_647
+
+    def __init__(self, w=256, dim=64, rows=2 ** 17, ns=(2, 3, 4, 6), seed=1234):
+        super().__init__()
+        self.ns, self.rows = ns, rows
+        self.tables = nn.ModuleList(nn.Embedding(rows, dim, sparse=True) for _ in ns)   # lazy (sparse) Adam
+        for t in self.tables:
+            nn.init.normal_(t.weight, std=1.0)
+        self.proj = nn.ModuleList(nn.Linear(dim, w, bias=False) for _ in ns)
+        for pr in self.proj:
+            nn.init.normal_(pr.weight, std=(1.0 / (dim * len(ns))) ** 0.5)
+        g = torch.Generator().manual_seed(seed)
+        self.register_buffer("mult", torch.randint(1 << 20, 1 << 30, (len(ns),), generator=g) * 2 + 1,
+                             persistent=False)
+
+    def index(self, x, n, i):
+        L, m = x.shape[1], max(self.ns)
+        xp = F.pad(x + 1, (m - 1, 0))                   # 0 marks "before the start"
+        h = torch.zeros_like(x)
+        for k in range(n):                              # polynomial hash of x[t-n+1 .. t]
+            h = (h * 257 + xp[:, m - 1 - k: m - 1 - k + L]) % self.P
+        return (h * self.mult[i]) % self.P % self.rows
+
+    def forward(self, x):
+        return sum(pr(t(self.index(x, n, i))) for i, (n, t, pr) in enumerate(zip(self.ns, self.tables, self.proj)))
+
+    def flops(self):
+        return sum(2 * pr.weight.numel() for pr in self.proj)
+
+
+class GPTLib(Transformer):
+    """The transformer baseline with the Library added to its byte embedding."""
+
+    def __init__(self, **kw):
+        super().__init__(VOCAB, VOCAB, d=256, L=4, h=4, ff=1024, causal=True, rope=True)
+        self.lib = Library(256, **kw)
+
+    def forward(self, x):
+        return super().forward(x, extra=self.lib(x))
+
+
+# --------------------------------------------------------------------------------------
 # Tessera-LM v2
 # --------------------------------------------------------------------------------------
 
@@ -65,8 +116,9 @@ class TesseraLM2(nn.Module):
     """One shared rule, iterated over a residual state; every iteration is read out."""
 
     def __init__(self, vocab=VOCAB, w=256, ff=1024, window=4, heads=4, T=6, deep=True, conv=False,
-                 T_range=None):
+                 T_range=None, lib=False):
         super().__init__()
+        self.lib = Library(w) if lib else None
         self.w, self.T, self.window, self.deep, self.conv = w, T, window, deep, conv
         self.T_range = T_range                               # train with T ~ U{lo..hi} (final-only loss)
         self.embed = nn.Embedding(vocab, w)
@@ -92,8 +144,11 @@ class TesseraLM2(nn.Module):
     def readout(self, s):
         return self.head(self.lnr(s))
 
+    def inp(self, x):
+        return self.embed(x) if self.lib is None else self.embed(x) + self.lib(x)
+
     def forward(self, x, T=None, all_steps=False):
-        s = self.embed(x)
+        s = self.inp(x)
         outs = []
         for t in range(T or self.T):
             s = self.step(s)
@@ -119,7 +174,7 @@ class TesseraLM2(nn.Module):
         """Per-byte settling: a byte stops when KL(p_t || p_{t-1}) < eps; its state is frozen.
         Returns final log-probs and the number of rule applications per byte."""
         T_max = T_max or self.T
-        s = self.embed(x)
+        s = self.inp(x)
         active = torch.ones(x.shape, dtype=torch.bool)
         used = torch.zeros(x.shape)
         prev = None
@@ -231,6 +286,10 @@ def make(name):
         return Transformer(VOCAB, VOCAB, d=256, L=3, h=4, ff=1024, causal=True, rope=True)
     if name == "rules4":            # control: 4 unshared rule blocks (tessera4's block, no sharing)
         return RuleStack()
+    if name == "gpt-lib":           # the transformer + the Library
+        return GPTLib()
+    if name == "tessera3-rand-lib": # the random-depth rule + the same Library
+        return TesseraLM2(T=6, deep=False, conv=True, T_range=(2, 6), lib=True)
     if name == "tessera4":          # settle in the middle (unshared encode / decode steps)
         return TesseraLM4()
     if name == "tessera3-rand":     # same rule, trained at a random number of applications (2..6, mean 4)
@@ -255,11 +314,12 @@ def flops_per_char(m, T=None):
         return len(m.blocks) * block + 2 * m.head.weight.numel()
     if isinstance(m, TesseraLM2):
         block = 2 * sum(p.numel() for n, p in m.named_parameters() if n.startswith(("link", "local", "mlp")))
-        return (T or m.T) * (block + 4 * CTX * m.w) + 2 * m.head.weight.numel()
+        lib = m.lib.flops() if m.lib is not None else 0
+        return (T or m.T) * (block + 4 * CTX * m.w) + 2 * m.head.weight.numel() + lib
     if isinstance(m, TesseraLM):
         per = 2 * sum(p.numel() for n, p in m.named_parameters() if n.startswith(("rule", "attn", "state_proj")))
         return m.T * (per + 4 * CTX * m.w) + 2 * sum(p.numel() for p in m.read.parameters())
-    return m.flops(CTX) // CTX
+    return m.flops(CTX) // CTX + (m.lib.flops() if isinstance(m, GPTLib) else 0)
 
 
 # --------------------------------------------------------------------------------------
@@ -350,21 +410,31 @@ def train(name, minutes, log, data, B=32, seed=0, resume=None, eval_chars=250_00
         y = torch.stack([tr[i + 1:i + CTX + 1] for i in ix]).long()
         return x, y
 
-    opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=0.1, betas=(0.9, 0.95))
+    # Library tables have sparse gradients: they get lazy Adam (no weight decay); the rest AdamW
+    sparse = [p for n, p in m.named_parameters() if n.startswith("lib.tables")]
+    dense = [p for n, p in m.named_parameters() if not n.startswith("lib.tables")]
+
+    def optimizers():
+        o = torch.optim.AdamW(dense, lr=lr, weight_decay=0.1, betas=(0.9, 0.95))
+        return o, (torch.optim.SparseAdam(sparse, lr=lr, betas=(0.9, 0.95)) if sparse else None)
+
     for k in range(8):                       # calibrate the step budget: 2 warm-up + 6 timed steps
         if k == 2:
             t = time.time()
         x, y = batch()
-        opt.zero_grad()
+        m.zero_grad(set_to_none=True)
         lm_loss(m, x, y).backward()
     per_step = (time.time() - t) / 6
     steps = fixed_steps or max(50, int(minutes * 60 / per_step * 0.92))
-    opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=0.1, betas=(0.9, 0.95))
+    m.zero_grad(set_to_none=True)
+    opt, opt_s = optimizers()
     best, start = (1e9, None, -1), 0
     if resume and os.path.exists(resume):
         ck = torch.load(resume, weights_only=False)
         m.load_state_dict(ck["model"])
         opt.load_state_dict(ck["opt"])
+        if opt_s is not None:
+            opt_s.load_state_dict(ck["opt_s"])
         gen.set_state(ck["gen"])
         best, start, steps, per_step = ck["best"], ck["it"] + 1, ck["steps"], ck["per_step"]
         log(f"resumed at it {start} of {steps}")
@@ -374,14 +444,17 @@ def train(name, minutes, log, data, B=32, seed=0, resume=None, eval_chars=250_00
     t0 = time.time()
     every = max(100, steps // 8)
     for it in range(start, steps):
-        for g in opt.param_groups:
-            g["lr"] = cosine_lr(it, steps, lr, warmup=100)
+        for o in (opt, opt_s):
+            for g in (o.param_groups if o is not None else []):
+                g["lr"] = cosine_lr(it, steps, lr, warmup=100)
         x, y = batch()
         loss = lm_loss(m, x, y)
-        opt.zero_grad()
+        m.zero_grad(set_to_none=True)
         loss.backward()
-        torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
+        torch.nn.utils.clip_grad_norm_(dense, 1.0)
         opt.step()
+        if opt_s is not None:
+            opt_s.step()
         if it % every == 0 or it == steps - 1:
             v = bpc(m, data["valid"], max_chars=eval_chars)
             log(f"it {it} loss {loss.item() / math.log(2):.3f} | valid({eval_chars // 1000}k) {v:.4f} bpc  "
@@ -390,7 +463,8 @@ def train(name, minutes, log, data, B=32, seed=0, resume=None, eval_chars=250_00
                 best = (v, {k: t.clone() for k, t in m.state_dict().items()}, it)
             if resume:
                 torch.save(dict(model=m.state_dict(), opt=opt.state_dict(), gen=gen.get_state(), best=best,
-                                it=it, steps=steps, per_step=per_step), resume + ".tmp")
+                                it=it, steps=steps, per_step=per_step,
+                                opt_s=opt_s.state_dict() if opt_s is not None else None), resume + ".tmp")
                 os.replace(resume + ".tmp", resume)
     m.load_state_dict(best[1])
     log(f"selected weights from it {best[2]} (valid {best[0]:.4f} bpc)")
@@ -400,7 +474,8 @@ def train(name, minutes, log, data, B=32, seed=0, resume=None, eval_chars=250_00
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, choices=["gpt", "tessera1", "tessera2", "tessera2-final", "tessera3", "tessera3-rand",
-                                                  "tessera4", "gpt3", "rules4"])
+                                                  "tessera4", "gpt3", "rules4", "gpt-lib",
+                                                  "tessera3-rand-lib"])
     ap.add_argument("--minutes", type=float, default=30)
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--tag", default="")
