@@ -382,14 +382,15 @@ def adaptive_curve(m, data, max_chars, eps_list, extra=0):
 
 
 @torch.no_grad()
-def generate(m, prompt: bytes, n=400, temp=0.7, seed=0):
+def generate(m, prompt: bytes, n=400, temp=0.7, seed=0, T=None):
     """Sample n bytes after the prompt (temperature sampling, CTX-byte sliding context)."""
     m.eval()
     g = torch.Generator().manual_seed(seed)
-    seq = list(prompt)
+    seq = list(prompt) or [10]
     for _ in range(n):
         x = torch.tensor(seq[-CTX:]).unsqueeze(0)
-        p = F.softmax(m(x)[0, -1] / temp, -1)
+        lg = m(x, T=T) if isinstance(m, (TesseraLM2, TesseraLM4)) else m(x)
+        p = F.softmax(lg[0, -1] / temp, -1)
         seq.append(int(torch.multinomial(p, 1, generator=g)))
     m.train()
     return bytes(seq[len(prompt):]).decode("utf-8", errors="replace")
@@ -486,11 +487,22 @@ def main():
     ap.add_argument("--eval_only", action="store_true")
     ap.add_argument("--extra_eval", action="store_true", help="add to an existing result: test BPC at "
                     "each depth on --test_chars bytes, and BPC on the 200k bytes used for the adaptive curves")
+    ap.add_argument("--generate", default=None, metavar="TEXT", help="print a continuation of TEXT with the "
+                    "trained checkpoint of --model/--tag, e.g. --model rules4 --tag _long --generate 'The '")
+    ap.add_argument("--n", type=int, default=400, help="bytes to generate")
+    ap.add_argument("--temp", type=float, default=0.7)
+    ap.add_argument("--T", type=int, default=None, help="iterations of the shared rule when generating")
     ap.add_argument("--steps", type=int, default=None, help="train for exactly this many steps "
                     "(instead of calibrating them to --minutes)")
     args = ap.parse_args()
     torch.set_num_threads(args.threads)
     name = f"lm2_{args.model}{args.tag}"
+    if args.generate is not None:
+        m = make(args.model)
+        m.load_state_dict(torch.load(f"{CKPT}/{name}.pt"))
+        print(args.generate + generate(m, args.generate.encode(), n=args.n, temp=args.temp, seed=args.seed,
+                                       T=args.T))
+        return
     log = Logger(name)
     data = load_enwik8()
     if args.extra_eval:
