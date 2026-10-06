@@ -2,7 +2,7 @@
 # Watch the round-3 runs: print each new evaluation line, relaunch a run that died (at most
 # 3 times per watch), and exit when all have written their results.
 cd "$(dirname "$0")/.."
-MODELS="gpt gpt8 rules4 hybrid2 gpt-cot"
+MODELS="gpt gpt8 rules4 hybrid2 gpt-cot gpt-aux hybrid2-aux"
 declare -A n relaunch
 for m in $MODELS; do n[$m]=$(wc -l < results/lm3_$m.log 2>/dev/null || echo 0); relaunch[$m]=0; done
 while true; do

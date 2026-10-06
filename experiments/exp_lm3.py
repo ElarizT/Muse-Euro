@@ -28,6 +28,10 @@ Models (all d = 256, 4 heads, MLP 1024, causal, RoPE links):
   hybrid2    the 4-block cell-rule stack with ONE shared settling core in its middle: two
              unshared blocks, the core iterated T times, two unshared blocks (T = 0 is the
              plain stack). Trained at T ~ U{0..6}.
+  gpt-aux, hybrid2-aux   the same, trained with the information chain of thought gets, but as
+             a training signal instead of text: the cell that completes each definition
+             ("b=a") is also trained to know that variable's value (7). Nothing extra is
+             written at test time, so every hop must happen inside the model.
 
 Cost is counted in block applications per problem: the problem's own bytes, plus every
 generated answer byte, times the blocks each byte goes through (4 or 8 for the transformers;
@@ -52,7 +56,7 @@ import torch.nn as nn
 
 from experiments.exp_lm2 import (CTX, VOCAB, Rule, RuleStack, TesseraLM4, bpc, flops_per_char, load_enwik8,
                                  score, windows)
-from tessera.baselines import Transformer
+from tessera.baselines import Transformer, rope_cache
 
 LETTERS = "abcdefghijklmnopqrstuvwxyz"
 TRAIN_HOPS, TRAIN_DIGITS = 8, 8
@@ -92,6 +96,10 @@ def chain_problem(rng, lengths, queries=None, n_queries=4):
         defs.append(c.pop(0))
     qs = [heads[0]] if queries == "head" else rng.sample(sorted(hops), n_queries)
     s, out = ";".join(defs), []
+    aux, pos = [], 0                         # (index of the byte completing "x=y", value of x)
+    for d in defs:
+        aux.append((pos + len(d) - 1, int(value[d[0]])))
+        pos += len(d) + 1
     for q in qs:
         s += f"?{q}="
         ans, v, path = value[q], q, []
@@ -101,7 +109,7 @@ def chain_problem(rng, lengths, queries=None, n_queries=4):
         ans = "=".join(path + [ans])
         out.append((len(s), ans, hops[q]))
         s += ans
-    return s + "\n", out
+    return s + "\n", out, aux
 
 
 def train_chain_lengths(rng):
@@ -116,7 +124,7 @@ def add_problem(rng, na, nb):
     b = rng.randint(10 ** (nb - 1) if nb > 1 else 0, 10 ** nb - 1)
     s = f"{str(a)[::-1]}+{str(b)[::-1]}="                 # least-significant digit first
     ans = str(a + b)[::-1] + "\n"
-    return s + ans, [(len(s), ans, max(na, nb))]
+    return s + ans, [(len(s), ans, max(na, nb))], []
 
 
 def train_problem(rng):
@@ -128,21 +136,26 @@ def train_problem(rng):
 def problem_window(rng):
     """CTX + 1 bytes of back-to-back training problems, starting at a random offset, and a
     mask of the bytes that are answers."""
-    s, answers = "", []
+    s, answers, values = "", [], []
     while len(s) < CTX + 1 + 120:
-        text, spans = train_problem(rng)
+        text, spans, aux = train_problem(rng)
         answers += [len(s) + p + k for p, a, _ in spans for k in range(len(a))]
+        values += [(len(s) + p, v) for p, v in aux]
         s += text
     off = rng.randrange(0, 100)
     mask = torch.zeros(CTX + 1, dtype=torch.bool)
     mask[[a - off for a in answers if off <= a < off + CTX + 1]] = True
-    return s[off:off + CTX + 1].encode(), mask
+    aux_t = torch.full((CTX + 1,), -1, dtype=torch.long)      # value of the variable defined there
+    for p, v in values:
+        if off <= p < off + CTX + 1:
+            aux_t[p - off] = v
+    return s[off:off + CTX + 1].encode(), mask, aux_t
 
 
 def eval_window(rng, target):
     """Training-distribution problems as context, then the target problem at the end.
     Returns the window, the answer spans shifted into it, and where the problem starts."""
-    text, spans = target
+    text, spans = target[0], target[1]
     prefix = ""
     while len(prefix) + len(text) < CTX + 1 + 40:
         prefix += train_problem(rng)[0]
@@ -220,6 +233,40 @@ class CellStackCore(TesseraLM4):
         return F.log_softmax(self.decode(s), -1), used
 
 
+class GPTAux(Transformer):
+    """The 4-layer transformer with an extra head that reads each definition's value."""
+
+    def __init__(self):
+        super().__init__(VOCAB, VOCAB, d=256, L=4, h=4, ff=1024, causal=True, rope=True)
+        self.aux_head = nn.Linear(256, 10)
+
+    def features(self, x, T=None):
+        h = self.embed(x)
+        rope = rope_cache(h.shape[1], self.d // self.h)
+        for blk in self.blocks:
+            h = blk(h, rope, True)
+        return self.ln(h)
+
+    def forward(self, x):
+        return self.head(self.features(x))
+
+
+class CellStackCoreAux(CellStackCore):
+    """hybrid2 with an extra head that reads each definition's value."""
+
+    def __init__(self, **kw):
+        super().__init__(**kw)
+        self.aux_head = nn.Linear(self.w, 10)
+
+    def features(self, x, T=None):
+        s = self.encode(x)
+        for _ in range(self.T if T is None else T):
+            s = self.core(s)
+        for b in self.post:
+            s = b(s)
+        return self.lnr(s)
+
+
 def model_flops(m, T=None):
     """Multiply-adds x2 per byte (see exp_lm2.flops_per_char), for every model here."""
     if hasattr(m, "fixed_blocks"):
@@ -239,23 +286,35 @@ def make(name):
         return TesseraLM4(T=2, T_range=(1, 8), T_adapt=32)
     if name == "hybrid2":
         return CellStackCore()
+    if name == "gpt-aux":
+        return GPTAux()
+    if name == "hybrid2-aux":
+        return CellStackCoreAux()
     raise ValueError(name)
 
 
-def lm_loss(m, x, y, wt):
-    """Next-byte cross-entropy, weighted per byte (answers of problems weigh more). The hybrid
-    runs a random number of core iterations T ~ U{T_range} in training."""
-    if isinstance(m, TesseraLM4):
-        lg = m(x, T=int(torch.randint(m.T_range[0], m.T_range[1] + 1, ())))
+def lm_loss(m, x, y, wt, aux=None, aux_w=1.0):
+    """Next-byte cross-entropy, weighted per byte (answers of problems weigh more). The hybrids
+    run a random number of core iterations T ~ U{T_range} in training. Models with an aux head
+    are also trained to read, at each definition, the value of the variable it defines."""
+    T = int(torch.randint(m.T_range[0], m.T_range[1] + 1, ())) if isinstance(m, TesseraLM4) else None
+    if hasattr(m, "aux_head"):
+        h = m.features(x, T=T)
+        lg = m.head(h)
     else:
-        lg = m(x)
+        lg = m(x, T=T) if T is not None else m(x)
     ce = F.cross_entropy(lg.reshape(-1, VOCAB), y.reshape(-1), reduction="none")
-    return (ce * wt.reshape(-1)).sum() / wt.sum()
+    loss = (ce * wt.reshape(-1)).sum() / wt.sum()
+    if hasattr(m, "aux_head") and aux is not None and (aux >= 0).any():
+        sel = aux >= 0
+        loss = loss + aux_w * F.cross_entropy(m.aux_head(h[sel]), aux[sel])
+    return loss
 
 
 INIT = {  # language models pretrained on enwik8 in round 2 (experiments/exp_lm2.py, 4,370 steps)
     "gpt": "lm2_gpt_long.pt", "gpt-cot": "lm2_gpt_long.pt", "gpt8": "lm2_gpt_long.pt",
     "rules4": "lm2_rules4_long.pt", "hybrid": "lm2_tessera4_long.pt", "hybrid2": "lm2_rules4_long.pt",
+    "gpt-aux": "lm2_gpt_long.pt", "hybrid2-aux": "lm2_rules4_long.pt",
 }
 
 
@@ -265,7 +324,7 @@ def init_pretrained(name, m):
         sd = {(f"blocks.{2 * int(k.split('.')[1]) + r}." + k.split(".", 2)[2] if k.startswith("blocks.") else k):
               (torch.zeros_like(v) if r and k.split(".", 2)[2].startswith(("proj.", "mlp.2.")) else v)
               for k, v in sd.items() for r in ((0, 1) if k.startswith("blocks.") else (0,))}
-    if name == "hybrid2":   # the stack's blocks 0-1 before the core, 2-3 after; the core starts as a
+    if name.startswith("hybrid2"):   # the stack's blocks 0-1 before the core, 2-3 after; the core is a
         new = {}            # copy of block 1 with its outputs zeroed, so T core iterations change nothing
         for k, v in sd.items():
             if k.startswith("blocks."):
@@ -277,6 +336,9 @@ def init_pretrained(name, m):
             else:
                 new[k] = v
         sd = new
+    for k, v in m.state_dict().items():      # heads that the pretrained model does not have
+        if k.startswith("aux_head."):
+            sd[k] = v
     m.load_state_dict(sd)
 
 
@@ -389,13 +451,15 @@ def train(name, steps, log, data, B=32, n_prob=16, ans_w=10.0, seed=0, resume=No
         ix = torch.randint(0, len(tr) - CTX - 1, (B - n_prob,), generator=gen)
         rows = [tr[i:i + CTX + 1].long() for i in ix]
         masks = [torch.zeros(CTX + 1, dtype=torch.bool) for _ in ix]
+        auxs = [torch.full((CTX + 1,), -1, dtype=torch.long) for _ in ix]
         for _ in range(n_prob):
-            w, mask = problem_window(prng)
+            w, mask, aux = problem_window(prng)
             rows.append(torch.tensor(list(w)))
             masks.append(mask)
-        w, mask = torch.stack(rows), torch.stack(masks)
+            auxs.append(aux)
+        w, mask, aux = torch.stack(rows), torch.stack(masks), torch.stack(auxs)
         wt = 1.0 + (ans_w - 1.0) * mask[:, 1:].float()     # weight of each target byte
-        return w[:, :CTX], w[:, 1:], wt
+        return w[:, :CTX], w[:, 1:], wt, aux[:, :CTX]       # aux: about the input byte itself
 
     opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=0.1, betas=(0.9, 0.95))
     start, t_prev = 0, 0.0
@@ -417,8 +481,8 @@ def train(name, steps, log, data, B=32, n_prob=16, ans_w=10.0, seed=0, resume=No
     for it in range(start, steps):
         for g in opt.param_groups:
             g["lr"] = cosine_lr(it, steps, lr, warmup=100)
-        x, y, wt = batch()
-        loss = lm_loss(m, x, y, wt)
+        x, y, wt, aux = batch()
+        loss = lm_loss(m, x, y, wt, aux)
         opt.zero_grad()
         loss.backward()
         torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
@@ -439,7 +503,8 @@ def train(name, steps, log, data, B=32, n_prob=16, ans_w=10.0, seed=0, resume=No
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--model", required=True, choices=["gpt", "gpt8", "rules4", "hybrid", "hybrid2", "gpt-cot"])
+    ap.add_argument("--model", required=True, choices=["gpt", "gpt8", "rules4", "hybrid", "hybrid2", "gpt-cot",
+                                                       "gpt-aux", "hybrid2-aux"])
     ap.add_argument("--steps", type=int, default=4000)
     ap.add_argument("--scratch", action="store_true", help="train from scratch instead of from the "
                     "round-2 enwik8 language models")
