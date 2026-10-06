@@ -121,12 +121,17 @@ def train_problem(rng):
 
 
 def problem_window(rng):
-    """CTX + 1 bytes of back-to-back training problems, starting at a random offset."""
-    s = ""
+    """CTX + 1 bytes of back-to-back training problems, starting at a random offset, and a
+    mask of the bytes that are answers."""
+    s, answers = "", []
     while len(s) < CTX + 1 + 120:
-        s += train_problem(rng)[0]
+        text, spans = train_problem(rng)
+        answers += [len(s) + p + k for p, a, _ in spans for k in range(len(a))]
+        s += text
     off = rng.randrange(0, 100)
-    return s[off:off + CTX + 1].encode()
+    mask = torch.zeros(CTX + 1, dtype=torch.bool)
+    mask[[a - off for a in answers if off <= a < off + CTX + 1]] = True
+    return s[off:off + CTX + 1].encode(), mask
 
 
 def eval_window(rng, target):
@@ -171,11 +176,30 @@ def make(name):
     raise ValueError(name)
 
 
-def lm_loss(m, x, y):
+def lm_loss(m, x, y, wt):
+    """Next-byte cross-entropy, weighted per byte (answers of problems weigh more). The hybrid
+    runs a random number of core iterations T ~ U{T_range} in training."""
     if isinstance(m, TesseraLM4):
-        return m.loss(x, y)
-    lg = m(x)
-    return F.cross_entropy(lg.reshape(-1, VOCAB), y.reshape(-1))
+        lg = m(x, T=int(torch.randint(m.T_range[0], m.T_range[1] + 1, ())))
+    else:
+        lg = m(x)
+    ce = F.cross_entropy(lg.reshape(-1, VOCAB), y.reshape(-1), reduction="none")
+    return (ce * wt.reshape(-1)).sum() / wt.sum()
+
+
+INIT = {  # language models pretrained on enwik8 in round 2 (experiments/exp_lm2.py, 4,370 steps)
+    "gpt": "lm2_gpt_long.pt", "gpt-cot": "lm2_gpt_long.pt", "gpt8": "lm2_gpt_long.pt",
+    "rules4": "lm2_rules4_long.pt", "hybrid": "lm2_tessera4_long.pt",
+}
+
+
+def init_pretrained(name, m):
+    sd = torch.load(os.path.join(CKPT, INIT[name]))
+    if name == "gpt8":   # depth up-scaling: each pretrained layer appears twice, the copy's outputs zeroed
+        sd = {(f"blocks.{2 * int(k.split('.')[1]) + r}." + k.split(".", 2)[2] if k.startswith("blocks.") else k):
+              (torch.zeros_like(v) if r and k.split(".", 2)[2].startswith(("proj.", "mlp.2.")) else v)
+              for k, v in sd.items() for r in ((0, 1) if k.startswith("blocks.") else (0,))}
+    m.load_state_dict(sd)
 
 
 # --------------------------------------------------------------------------------------
@@ -272,19 +296,27 @@ def summary(curves, key):
 # Training
 # --------------------------------------------------------------------------------------
 
-def train(name, steps, log, data, B=32, n_prob=12, seed=0, resume=None, lr=6e-4):
+def train(name, steps, log, data, B=32, n_prob=16, ans_w=10.0, seed=0, resume=None, lr=3e-4,
+          pretrained=True):
     seed_all(seed)
     tr = data["train"]
     m = make(name)
+    if pretrained:
+        init_pretrained(name, m)
     gen = torch.Generator().manual_seed(seed)
     prng = random.Random(seed)
 
     def batch():
         ix = torch.randint(0, len(tr) - CTX - 1, (B - n_prob,), generator=gen)
         rows = [tr[i:i + CTX + 1].long() for i in ix]
-        rows += [torch.tensor(list(problem_window(prng))) for _ in range(n_prob)]
-        w = torch.stack(rows)
-        return w[:, :CTX], w[:, 1:]
+        masks = [torch.zeros(CTX + 1, dtype=torch.bool) for _ in ix]
+        for _ in range(n_prob):
+            w, mask = problem_window(prng)
+            rows.append(torch.tensor(list(w)))
+            masks.append(mask)
+        w, mask = torch.stack(rows), torch.stack(masks)
+        wt = 1.0 + (ans_w - 1.0) * mask[:, 1:].float()     # weight of each target byte
+        return w[:, :CTX], w[:, 1:], wt
 
     opt = torch.optim.AdamW(m.parameters(), lr=lr, weight_decay=0.1, betas=(0.9, 0.95))
     start, t_prev = 0, 0.0
@@ -299,14 +331,15 @@ def train(name, steps, log, data, B=32, n_prob=12, seed=0, resume=None, lr=6e-4)
         log(f"resumed at it {start} of {steps}")
     else:
         log(f"{name}: {sum(p.numel() for p in m.parameters()) / 1e6:.2f}M params, "
-            f"{flops_per_char(m) / 1e6:.1f} MFLOP/byte at its default depth, {steps} steps")
+            f"{flops_per_char(m) / 1e6:.1f} MFLOP/byte at its default depth, {steps} steps, "
+            f"{'from the enwik8 model ' + INIT[name] if pretrained else 'from scratch'}")
     t0, last_save = time.time() - t_prev, time.time()
-    every = max(100, steps // 8)
+    every = max(100, steps // 10)
     for it in range(start, steps):
         for g in opt.param_groups:
             g["lr"] = cosine_lr(it, steps, lr, warmup=100)
-        x, y = batch()
-        loss = lm_loss(m, x, y)
+        x, y, wt = batch()
+        loss = lm_loss(m, x, y, wt)
         opt.zero_grad()
         loss.backward()
         torch.nn.utils.clip_grad_norm_(m.parameters(), 1.0)
@@ -328,10 +361,13 @@ def train(name, steps, log, data, B=32, n_prob=12, seed=0, resume=None, lr=6e-4)
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--model", required=True, choices=["gpt", "gpt8", "rules4", "hybrid", "gpt-cot"])
-    ap.add_argument("--steps", type=int, default=6000)
+    ap.add_argument("--steps", type=int, default=4000)
+    ap.add_argument("--scratch", action="store_true", help="train from scratch instead of from the "
+                    "round-2 enwik8 language models")
+    ap.add_argument("--ans_w", type=float, default=10.0, help="loss weight of answer bytes")
     ap.add_argument("--threads", type=int, default=1)
     ap.add_argument("--tag", default="")
-    ap.add_argument("--n_prob", type=int, default=12, help="problem windows per batch of 32")
+    ap.add_argument("--n_prob", type=int, default=16, help="problem windows per batch of 32")
     ap.add_argument("--n_eval", type=int, default=200, help="test problems per length")
     ap.add_argument("--eval_only", action="store_true")
     args = ap.parse_args()
@@ -347,11 +383,13 @@ def main():
         res = dict(model=args.model)
     else:
         resume = f"{CKPT}/resume_{name}.pt"
-        m, secs = train(args.model, args.steps, log, data, n_prob=args.n_prob, resume=resume)
+        m, secs = train(args.model, args.steps, log, data, n_prob=args.n_prob, ans_w=args.ans_w,
+                        resume=resume, pretrained=not args.scratch)
         torch.save(m.state_dict(), f"{CKPT}/{name}.pt")
         os.remove(resume)
         res = dict(model=args.model, params=sum(p.numel() for p in m.parameters()), steps=args.steps,
-                   n_prob=args.n_prob, train_seconds=secs, flops_per_byte=flops_per_char(m))
+                   n_prob=args.n_prob, ans_w=args.ans_w, pretrained=not args.scratch,
+                   train_seconds=secs, flops_per_byte=flops_per_char(m))
     if isinstance(m, TesseraLM4):
         res["flops_fixed_part"] = flops_per_char(m, T=0)
         res["flops_per_iteration"] = flops_per_char(m, T=1) - flops_per_char(m, T=0)
