@@ -6,7 +6,7 @@
 cd "$(dirname "$0")/.."
 MAX=${MAX_PROCS:-5}
 for m in gpt gpt8 rules4 hybrid2 gpt-cot gpt-aux hybrid2-aux; do
-  if [ ! -f "results/lm3_${m}.json" ] && ! pgrep -f "exp_lm3 --model ${m} " > /dev/null; then
+  if [ ! -f "results/lm3_${m}.json" ] && [ ! -f "results/lm3_${m}.skip" ] && ! pgrep -f "exp_lm3 --model ${m} " > /dev/null; then
     if [ "$(pgrep -fc 'experiments.exp_lm3 --model')" -lt "$MAX" ]; then
       nohup python3 -m experiments.exp_lm3 --model "$m" --threads 1 >> "results/lm3_${m}.stdout" 2>&1 &
       sleep 1
