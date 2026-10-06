@@ -1,0 +1,152 @@
+{
+  "model": "gpt8",
+  "params": 6449920,
+  "steps": 4000,
+  "n_prob": 16,
+  "ans_w": 10.0,
+  "pretrained": true,
+  "train_seconds": 23061.546733617783,
+  "flops_per_byte": 14811136,
+  "text_test_bpc": 1.7582114352240823,
+  "text_200k": 1.7419616429488065,
+  "block_flops": 1835008,
+  "curves": {
+    "default": {
+      "chain": {
+        "1": {
+          "acc": 0.45,
+          "iters": null,
+          "cost": 144.0
+        },
+        "2": {
+          "acc": 0.475,
+          "iters": null,
+          "cost": 208.0
+        },
+        "3": {
+          "acc": 0.455,
+          "iters": null,
+          "cost": 272.0
+        },
+        "4": {
+          "acc": 0.505,
+          "iters": null,
+          "cost": 336.0
+        },
+        "5": {
+          "acc": 0.505,
+          "iters": null,
+          "cost": 400.0
+        },
+        "6": {
+          "acc": 0.57,
+          "iters": null,
+          "cost": 464.0
+        },
+        "7": {
+          "acc": 0.465,
+          "iters": null,
+          "cost": 528.0
+        },
+        "8": {
+          "acc": 0.46,
+          "iters": null,
+          "cost": 592.0
+        },
+        "10": {
+          "acc": 0.545,
+          "iters": null,
+          "cost": 720.0
+        },
+        "12": {
+          "acc": 0.47,
+          "iters": null,
+          "cost": 848.0
+        }
+      },
+      "add": {
+        "1": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 43.04
+        },
+        "2": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 69.24
+        },
+        "3": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 92.96
+        },
+        "4": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 116.52
+        },
+        "5": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 140.96
+        },
+        "6": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 164.6
+        },
+        "7": {
+          "acc": 1.0,
+          "iters": null,
+          "cost": 189.08
+        },
+        "8": {
+          "acc": 0.985,
+          "iters": null,
+          "cost": 213.16
+        },
+        "9": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 236.2
+        },
+        "10": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 260.64
+        },
+        "11": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 284.72
+        },
+        "12": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 309.24
+        },
+        "13": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 332.28
+        },
+        "14": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 356.68
+        },
+        "15": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 380.72
+        },
+        "16": {
+          "acc": 0.0,
+          "iters": null,
+          "cost": 404.8
+        }
+      }
+    }
+  },
+  "chain_test": "two chains of equal length; a guess is right half the time"
+}
