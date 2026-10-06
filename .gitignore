@@ -22,3 +22,4 @@ results/lm3_*_pilot.*
 checkpoints/lm3_*.pt
 results/lm3_*.log
 results/lm3_*.skip
+results/.watch_lm3_state
