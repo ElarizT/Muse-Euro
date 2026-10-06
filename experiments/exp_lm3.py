@@ -300,7 +300,7 @@ def train(name, steps, log, data, B=32, n_prob=12, seed=0, resume=None, lr=6e-4)
     else:
         log(f"{name}: {sum(p.numel() for p in m.parameters()) / 1e6:.2f}M params, "
             f"{flops_per_char(m) / 1e6:.1f} MFLOP/byte at its default depth, {steps} steps")
-    t0 = time.time() - t_prev
+    t0, last_save = time.time() - t_prev, time.time()
     every = max(100, steps // 8)
     for it in range(start, steps):
         for g in opt.param_groups:
@@ -316,11 +316,12 @@ def train(name, steps, log, data, B=32, n_prob=12, seed=0, resume=None, lr=6e-4)
             c = problem_curves(m, n_per=40, quick=True)
             log(f"it {it} loss {loss.item() / math.log(2):.3f} | valid(100k) {v:.4f} bpc | "
                 f"{summary(c, next(iter(c)))}  [{time.time() - t0:.0f}s]")
-        if resume and (it % 200 == 0 or it % every == 0 or it == steps - 1):   # restarts happen
+        if resume and (time.time() - last_save > 300 or it % every == 0 or it == steps - 1):
             torch.save(dict(model=m.state_dict(), opt=opt.state_dict(), gen=gen.get_state(),
                             prng=prng.getstate(), torch_rng=torch.get_rng_state(), it=it,
                             elapsed=time.time() - t0), resume + ".tmp")
-            os.replace(resume + ".tmp", resume)
+            os.replace(resume + ".tmp", resume)             # every 5 minutes: machines get recycled
+            last_save = time.time()
     return m, time.time() - t0
 
 
