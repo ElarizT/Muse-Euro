@@ -24,3 +24,4 @@ results/lm3_*.log
 results/lm3_*.skip
 results/.watch_lm3_state
 results/lm3_*_rechain.stdout
+results/lm3_*.partial.json

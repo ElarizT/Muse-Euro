@@ -552,7 +552,8 @@ def main():
     if args.eval_only:
         m = make(args.model)
         m.load_state_dict(torch.load(f"{CKPT}/{name}.pt"))
-        res = dict(model=args.model)
+        res = dict(model=args.model, params=sum(p.numel() for p in m.parameters()), steps=args.steps,
+                   flops_per_byte=model_flops(m))
     else:
         resume = f"{CKPT}/resume_{name}.pt"
         m, secs = train(args.model, args.steps, log, data, n_prob=args.n_prob, ans_w=args.ans_w,
@@ -562,23 +563,56 @@ def main():
         res = dict(model=args.model, params=sum(p.numel() for p in m.parameters()), steps=args.steps,
                    n_prob=args.n_prob, ans_w=args.ans_w, pretrained=not args.scratch,
                    train_seconds=secs, flops_per_byte=model_flops(m))
+    final_eval(m, name, data, res, args.n_eval, log)
+
+
+def final_eval(m, name, data, base, n_per, log):
+    """The full evaluation, resumable: every finished piece (a text score, one setting at one
+    length) is kept in results/<name>.partial.json and skipped when the evaluation is rerun."""
+    import json
+    part = os.path.join(ROOT_RES, f"{name}.partial.json")
+    res = json.load(open(part)) if os.path.exists(part) else dict(base, _done={})
+
+    def once(key, fn):
+        if key not in res["_done"]:
+            res["_done"][key] = fn()
+            with open(part + ".tmp", "w") as f:
+                json.dump(res, f)
+            os.replace(part + ".tmp", part)
+        return res["_done"][key]
+
     if isinstance(m, TesseraLM4):
         res["flops_fixed_part"] = model_flops(m, T=0)
         res["flops_per_iteration"] = model_flops(m, T=1) - model_flops(m, T=0)
-        res["text_test_bpc"] = {T: bpc(m, data["test"], max_chars=500_000, T=T)
+        res["text_test_bpc"] = {T: once(f"text500k/T{T}", lambda T=T: bpc(m, data["test"], max_chars=500_000, T=T))
                                 for T in getattr(m, "text_T", (2, 4, 8))}
-        res["text_200k_fixed"] = {T: bpc(m, data["test"], max_chars=200_000, T=T)
+        res["text_200k_fixed"] = {T: once(f"text200k/T{T}", lambda T=T: bpc(m, data["test"], max_chars=200_000, T=T))
                                   for T in sorted({1, 2, 4, 8} | set(getattr(m, "text_T", ())))}
-        res["text_200k_adaptive"] = text_adaptive(m, data["test"], 200_000, ADAPT_EPS)
+        res["text_200k_adaptive"] = [once(f"text200k/eps{e}",
+                                          lambda e=e: text_adaptive(m, data["test"], 200_000, [e])[0])
+                                     for e in ADAPT_EPS]
     else:
-        res["text_test_bpc"] = bpc(m, data["test"], max_chars=500_000)
-        res["text_200k"] = bpc(m, data["test"], max_chars=200_000)
+        res["text_test_bpc"] = once("text500k", lambda: bpc(m, data["test"], max_chars=500_000))
+        res["text_200k"] = once("text200k", lambda: bpc(m, data["test"], max_chars=200_000))
     res["block_flops"] = BLOCK_FLOPS
     log(f"text test (500k bytes): {res['text_test_bpc']}")
-    res["curves"] = problem_curves(m, n_per=args.n_eval)
-    for k in res["curves"]:
-        log(f"{k}: {summary(res['curves'], k)}")
+    settings = [("default", None, None)]
+    if isinstance(m, TesseraLM4):
+        settings = [(f"T{T}", T, None) for T in getattr(m, "eval_T", HYBRID_T)] + \
+                   [(f"eps{e}", None, e) for e in ADAPT_EPS]
+    res["curves"] = {}
+    for sname, T, eps in settings:
+        c = res["curves"][sname] = {"chain": {}, "add": {}}
+        for kind, sizes, seed in (("chain", EVAL_HOPS, 1000), ("add", EVAL_DIGITS, 2000)):
+            for n in sizes:
+                acc, it, cost = once(f"curve/{sname}/{kind}/{n}", lambda kind=kind, n=n, seed=seed, T=T, eps=eps: list(
+                    problem_accuracy(m, eval_set(kind, n, n_per, seed + n), T=T, eps=eps)))
+                c[kind][n] = dict(acc=acc, iters=it, cost=cost)
+        log(f"{sname}: {summary(res['curves'], sname)}")
+    res["chain_test"] = "two chains of equal length; a guess is right half the time"
+    del res["_done"]
     save_json(f"{name}.json", res)
+    os.remove(part)
 
 
 if __name__ == "__main__":
