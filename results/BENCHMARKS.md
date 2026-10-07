@@ -109,11 +109,30 @@ With reconsideration (best-first search over the model's beliefs; verifier = the
 | Hybrid: stack + settling core, 2 iterations | 52% | 46% | 100% | 0% | 1.608 | 636 |
 | Hybrid: stack + settling core, 4 iterations | 52% | 47% | 100% | 0% | 1.607 | 848 |
 | Hybrid: stack + settling core, 8 iterations | 52% | 50% | 100% | 0% | 1.617 | 1272 |
-| Hybrid: stack + settling core, adaptive (each byte stops when its state settles) | 52% | 50% | 99% | 0% |  | 1424 |
+| Hybrid: stack + settling core, adaptive, ε = 0.1 | 52% | 47% | 100% | 0% | 1.614* (1.0 iterations per byte) | 562 |
+| Hybrid: stack + settling core, adaptive, ε = 0.03 | 52% | 50% | 99% | 0% | 1.628* (4.0 iterations per byte) | 1424 |
+| Hybrid: stack + settling core, adaptive, ε = 0.01 | 51% | 52% | 32% | 0% | 2.242* (32.0 iterations per byte) | 3816 |
 | Hybrid + value signal, 0 core iterations | 63% | 46% | 94% | 0% | 1.666 | 424 |
 | Hybrid + value signal, 2 iterations | 91% | 50% | 99% | 0% | 1.660 | 636 |
 | Hybrid + value signal, 4 iterations | 97% | 54% | 99% | 0% | 1.666 | 848 |
 | Hybrid + value signal, 8 iterations | 97% | 60% | 99% | 0% | 1.709 | 1272 |
-| Hybrid + value signal, adaptive (each byte stops when its state settles) | 33% | 22% | 0% | 0% |  | 2870 |
+| Hybrid + value signal, adaptive, ε = 0.1 | 97% | 60% | 99% | 0% | 1.664* (1.0 iterations per byte) | 771 |
+| Hybrid + value signal, adaptive, ε = 0.03 | 33% | 22% | 0% | 0% | 4.147* (26.8 iterations per byte) | 2870 |
+| Hybrid + value signal, adaptive, ε = 0.01 | 18% | 12% | 0% | 0% | 4.936* (32.0 iterations per byte) | 3816 |
 
-Chains: two chains of equal length, a guess is right half the time. Cost: the problem's own bytes and its generated answer bytes, times the blocks each byte goes through; one block application is about 1.8 MFLOP for every model here.
+Chains: two chains of equal length, a guess is right half the time. Cost: the problem's own bytes and its generated answer bytes, times the blocks each byte goes through; one block application is about 1.8 MFLOP for every model here. Adaptive: each byte stops iterating the core once its state changes by less than ε (relative to its norm) in one iteration, after at most 32; later bytes read its final state. * First 200k test bytes, where the same model at a fixed 4 iterations scores the number in `text_200k_fixed` of its results file.
+
+Depth chosen by the adaptive hybrid (value signal, ε = 0.1) at the answer, by chain length; the training chains had at most 8 hops and the core was trained at 0-6 iterations:
+
+| hops | accuracy | core iterations at the answer | cost (block applications) | same model, 8 fixed iterations: accuracy, cost | chain of thought: accuracy, cost |
+|---|---|---|---|---|---|
+| 1 | 100% | 3.3 | 116 | 99%, 216 | 99%, 80 |
+| 2 | 99% | 4.1 | 175 | 99%, 312 | 100%, 120 |
+| 3 | 100% | 4.7 | 235 | 100%, 408 | 100%, 160 |
+| 4 | 99% | 5.1 | 294 | 100%, 504 | 100%, 200 |
+| 5 | 100% | 5.4 | 354 | 100%, 600 | 100%, 240 |
+| 6 | 97% | 5.6 | 413 | 97%, 696 | 100%, 280 |
+| 7 | 95% | 5.9 | 472 | 95%, 792 | 100%, 320 |
+| 8 | 88% | 6.0 | 532 | 87%, 888 | 100%, 360 |
+| 10 | 66% | 5.9 | 651 | 66%, 1080 | 100%, 440 |
+| 12 | 55% | 5.8 | 771 | 55%, 1272 | 100%, 520 |

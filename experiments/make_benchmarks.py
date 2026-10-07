@@ -387,7 +387,7 @@ LM3_RUNS = [  # (results tag, label); hybrids get one row per setting in LM3_SET
     ("hybrid2", "Hybrid: stack + settling core"), ("hybrid2-aux", "Hybrid + value signal"),
 ]
 LM3_SETTINGS = [("T0", "0 core iterations"), ("T2", "2 iterations"), ("T4", "4 iterations"), ("T8", "8 iterations"),
-                ("eps0.03", "adaptive (each byte stops when its state settles)")]
+                ("eps0.1", "adaptive, ε = 0.1"), ("eps0.03", "adaptive, ε = 0.03"), ("eps0.01", "adaptive, ε = 0.01")]
 
 
 def lm3_table():
@@ -409,13 +409,32 @@ def lm3_table():
                 continue
             text = r["text_test_bpc"]
             text = text if isinstance(text, (int, float)) else text.get(key[1:]) if key.startswith("T") else None
+            text = f"{text:.3f}" if text else ""
+            if key.startswith("eps"):  # adaptive text is scored on the first 200k test bytes only
+                a = [x for x in r.get("text_200k_adaptive", []) if abs(x["eps"] - float(key[3:])) < 1e-9]
+                text = f"{a[0]['bpc']:.3f}* ({a[0]['iters']:.1f} iterations per byte)" if a else ""
             cost = c["chain"].get("12", c["chain"].get(12, {})).get("cost")
             out.append(f"| {name}{', ' + label if label else ''} | {pct(mean(c['chain'], 1, 8))} | "
                        f"{pct(mean(c['chain'], 10, 12))} | {pct(mean(c['add'], 1, 8))} | {pct(mean(c['add'], 9, 16))} | "
-                       f"{f'{text:.3f}' if text else ''} | {f'{cost:.0f}' if cost else ''} |")
-    return "\n".join(out) + ("\n\nChains: two chains of equal length, a guess is right half the time. Cost: the "
-                               "problem's own bytes and its generated answer bytes, times the blocks each byte goes "
-                               "through; one block application is about 1.8 MFLOP for every model here.")
+                       f"{text} | {f'{cost:.0f}' if cost else ''} |")
+    out.append("\nChains: two chains of equal length, a guess is right half the time. Cost: the problem's own "
+               "bytes and its generated answer bytes, times the blocks each byte goes through; one block "
+               "application is about 1.8 MFLOP for every model here. Adaptive: each byte stops iterating the core "
+               "once its state changes by less than ε (relative to its norm) in one iteration, after at most 32; "
+               "later bytes read its final state. * First 200k test bytes, where the same model at a fixed 4 "
+               "iterations scores the number in `text_200k_fixed` of its results file.")
+    r, cot = load("lm3_hybrid2-aux.json"), load("lm3_gpt-cot.json")
+    if r and "eps0.1" in r.get("curves", {}) and cot:
+        out += ["", "Depth chosen by the adaptive hybrid (value signal, ε = 0.1) at the answer, by chain length; "
+                "the training chains had at most 8 hops and the core was trained at 0-6 iterations:", "",
+                "| hops | accuracy | core iterations at the answer | cost (block applications) | "
+                "same model, 8 fixed iterations: accuracy, cost | chain of thought: accuracy, cost |",
+                "|---|---|---|---|---|---|"]
+        ad, t8, ct = r["curves"]["eps0.1"]["chain"], r["curves"]["T8"]["chain"], cot["curves"]["default"]["chain"]
+        for h in sorted(ad, key=int):
+            out.append(f"| {h} | {pct(ad[h]['acc'])} | {ad[h]['iters']:.1f} | {ad[h]['cost']:.0f} | "
+                       f"{pct(t8[h]['acc'])}, {t8[h]['cost']:.0f} | {pct(ct[h]['acc'])}, {ct[h]['cost']:.0f} |")
+    return "\n".join(out)
 
 
 def main():
