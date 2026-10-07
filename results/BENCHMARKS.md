@@ -95,3 +95,20 @@ With reconsideration (best-first search over the model's beliefs; verifier = the
 | v4: settle in the middle (encode, shared rule x 2, decode) | 2.50M | 7.5 | 4,370 | 1.785 | **1.864** |  |
 | Transformer + Library | 3.29M + 33.6M lookup | 7.6 | 4,370 | 1.754 | **1.831** |  |
 | v3 random depth + Library, run 4 times | 0.92M + 33.6M lookup | 7.6 | 4,370 | 1.905 | **1.983** |  |
+
+## Reasoning inside text (round 3): fine-tuned enwik8 models, problems written as text
+
+| Model | chains, 1-8 hops | chains, 10-12 hops | addition, <= 8 digits | addition, 9-16 digits | text BPC (500k test bytes) | cost of a 12-hop chain problem (block applications) |
+|---|---|---|---|---|---|---|
+| Transformer, 4 layers | 51% | 52% | 100% | 0% | 1.783 | 424 |
+| Transformer, 8 layers | 49% | 51% | 100% | 0% | 1.758 | 848 |
+| Cell-rule stack (4 blocks) | 51% | 48% | 100% | 0% | 1.610 | 424 |
+| Transformer writing its steps (chain of thought) | 100% | 100% | 100% | 0% | 1.790 | 520 |
+| Transformer + value signal | 48% | 54% | 92% | 0% | 1.840 | 424 |
+| Hybrid: stack + settling core, 0 core iterations | 51% | 48% | 98% | 0% | 1.614 | 424 |
+| Hybrid: stack + settling core, 2 iterations | 52% | 46% | 100% | 0% | 1.608 | 636 |
+| Hybrid: stack + settling core, 4 iterations | 52% | 47% | 100% | 0% | 1.607 | 848 |
+| Hybrid: stack + settling core, 8 iterations | 52% | 50% | 100% | 0% | 1.617 | 1272 |
+| Hybrid: stack + settling core, adaptive (each byte stops when its state settles) | 52% | 50% | 99% | 0% |  | 1424 |
+
+Chains: two chains of equal length, a guess is right half the time. Cost: the problem's own bytes and its generated answer bytes, times the blocks each byte goes through; one block application is about 1.8 MFLOP for every model here.

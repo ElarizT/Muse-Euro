@@ -380,6 +380,44 @@ def lm2_figure():
                                  "stops changing. Squares: unshared stacks.")
 
 
+LM3_RUNS = [  # (results tag, label); hybrids get one row per setting in LM3_SETTINGS
+    ("gpt", "Transformer, 4 layers"), ("gpt8", "Transformer, 8 layers"), ("rules4", "Cell-rule stack (4 blocks)"),
+    ("gpt-cot", "Transformer writing its steps (chain of thought)"),
+    ("gpt-aux", "Transformer + value signal"),
+    ("hybrid2", "Hybrid: stack + settling core"), ("hybrid2-aux", "Hybrid + value signal"),
+]
+LM3_SETTINGS = [("T0", "0 core iterations"), ("T2", "2 iterations"), ("T4", "4 iterations"), ("T8", "8 iterations"),
+                ("eps0.03", "adaptive (each byte stops when its state settles)")]
+
+
+def lm3_table():
+    def mean(d, lo, hi):
+        v = [x["acc"] for k, x in d.items() if lo <= int(k) <= hi]
+        return sum(v) / len(v) if v else None
+    out = ["| Model | chains, 1-8 hops | chains, 10-12 hops | addition, <= 8 digits | addition, 9-16 digits | "
+           "text BPC (500k test bytes) | cost of a 12-hop chain problem (block applications) |",
+           "|---|---|---|---|---|---|---|"]
+    pct = lambda v: f"{100 * v:.0f}%" if v is not None else ""
+    for t, name in LM3_RUNS:
+        r = load(f"lm3_{t}.json")
+        if not r or "curves" not in r:
+            continue
+        settings = LM3_SETTINGS if "default" not in r["curves"] else [("default", "")]
+        for key, label in settings:
+            c = r["curves"].get(key)
+            if not c:
+                continue
+            text = r["text_test_bpc"]
+            text = text if isinstance(text, (int, float)) else text.get(key[1:]) if key.startswith("T") else None
+            cost = c["chain"].get("12", c["chain"].get(12, {})).get("cost")
+            out.append(f"| {name}{', ' + label if label else ''} | {pct(mean(c['chain'], 1, 8))} | "
+                       f"{pct(mean(c['chain'], 10, 12))} | {pct(mean(c['add'], 1, 8))} | {pct(mean(c['add'], 9, 16))} | "
+                       f"{f'{text:.3f}' if text else ''} | {f'{cost:.0f}' if cost else ''} |")
+    return "\n".join(out) + ("\n\nChains: two chains of equal length, a guess is right half the time. Cost: the "
+                               "problem's own bytes and its generated answer bytes, times the blocks each byte goes "
+                               "through; one block application is about 1.8 MFLOP for every model here.")
+
+
 def main():
     clrs_figure()
     sudoku_figure()
@@ -393,7 +431,9 @@ def main():
                         ("Sudoku, trained on 1,000 forum-hardest puzzles", sudoku_table("hard")),
                         ("Penn Treebank, character level, equal wall-clock budget", lm_table()),
                         ("enwik8, 30-minute design runs (one CPU core each)", lm2_design_table()),
-                        ("enwik8, compute-matched runs (4,370 steps of 32 x 256 bytes)", lm2_long_table())):
+                        ("enwik8, compute-matched runs (4,370 steps of 32 x 256 bytes)", lm2_long_table()),
+                        ("Reasoning inside text (round 3): fine-tuned enwik8 models, problems written as text",
+                         lm3_table())):
         if body:
             parts += [f"## {title}", "", body, ""]
     with open(os.path.join(RES, "BENCHMARKS.md"), "w") as f:
