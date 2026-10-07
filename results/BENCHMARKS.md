@@ -110,5 +110,10 @@ With reconsideration (best-first search over the model's beliefs; verifier = the
 | Hybrid: stack + settling core, 4 iterations | 52% | 47% | 100% | 0% | 1.607 | 848 |
 | Hybrid: stack + settling core, 8 iterations | 52% | 50% | 100% | 0% | 1.617 | 1272 |
 | Hybrid: stack + settling core, adaptive (each byte stops when its state settles) | 52% | 50% | 99% | 0% |  | 1424 |
+| Hybrid + value signal, 0 core iterations | 63% | 46% | 94% | 0% | 1.666 | 424 |
+| Hybrid + value signal, 2 iterations | 91% | 50% | 99% | 0% | 1.660 | 636 |
+| Hybrid + value signal, 4 iterations | 97% | 54% | 99% | 0% | 1.666 | 848 |
+| Hybrid + value signal, 8 iterations | 97% | 60% | 99% | 0% | 1.709 | 1272 |
+| Hybrid + value signal, adaptive (each byte stops when its state settles) | 33% | 22% | 0% | 0% |  | 2870 |
 
 Chains: two chains of equal length, a guess is right half the time. Cost: the problem's own bytes and its generated answer bytes, times the blocks each byte goes through; one block application is about 1.8 MFLOP for every model here.
