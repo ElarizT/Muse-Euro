@@ -1128,7 +1128,7 @@ writing out any steps.
   application is about 1.8 MFLOP for every model here. Text is scored in bits per byte on
   500k enwik8 test bytes.
 * **Code.** `experiments/exp_lm3.py`; `scripts/run_lm3.sh` reruns everything, and
-  `python -m experiments.probe_lm3` runs the probes in finding 3–5.
+  `python -m experiments.probe_lm3` runs the probes in findings 3–5.
 
 **Models** (3.3M parameters; the 8-layer transformer 6.4M, the hybrid 4.1M):
 * transformers with 4 and 8 layers (the 8-layer model starts as the 4-layer one with each
@@ -1157,7 +1157,7 @@ writing out any steps.
 | Hybrid + value signal, 2 iterations | 91% | 50% | 99% | 0% | 1.660 | 636 |
 | Hybrid + value signal, 4 iterations | 97% | 54% | 99% | 0% | 1.666 | 848 |
 | Hybrid + value signal, 8 iterations | 97% | 60% | 99% | 0% | 1.709 | 1,272 |
-| Hybrid + value signal, adaptive (ε = 0.1) | 97% | 61% | 99% | 0% | 1.664\* | 771 |
+| Hybrid + value signal, adaptive (ε = 0.1) | 97% | 60% | 99% | 0% | 1.664\* | 771 |
 
 \* First 200k test bytes, where the same model scores 1.667 at 4 fixed iterations. Every
 setting, including ε = 0.03 and 0.01, is in [`results/BENCHMARKS.md`](../results/BENCHMARKS.md).
@@ -1175,6 +1175,8 @@ By chain length (accuracy in %, cost in block applications per problem):
 | … 8 iterations: cost | 216 | 312 | 408 | 504 | 600 | 696 | 792 | 888 | 1,080 | 1,272 |
 | Transformer writing its steps | 99 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 | 100 |
 | … cost | 80 | 120 | 160 | 200 | 240 | 280 | 320 | 360 | 440 | 520 |
+
+![Reasoning written as text: accuracy, iterations and cost by chain length](../results/figures/bench_lm3.png)
 
 **What round 3 shows.**
 
